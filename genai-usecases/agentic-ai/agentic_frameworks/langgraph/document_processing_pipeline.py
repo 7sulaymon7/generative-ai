@@ -32,7 +32,7 @@ if str(AGENTIC_AI_ROOT) not in sys.path:
     sys.path.insert(0, str(AGENTIC_AI_ROOT))
 
 from agentic_shared.catalog import MODEL_OPTIONS, PROVIDER_OPTIONS
-from agentic_shared.langchain_factory import create_document_llm as create_shared_document_llm
+from agentic_shared.langchain_factory import create_langchain_llm
 
 # Pydantic for structured outputs
 from pydantic import BaseModel, Field
@@ -302,7 +302,13 @@ def format_converter(data: str, output_format: str) -> str:
 # Document Processing Functions
 def create_document_llm(provider: str, model: str, **kwargs):
     """Create LLM instance for document processing with configurable parameters"""
-    return create_shared_document_llm(provider, model, **kwargs)
+    return create_langchain_llm(
+        provider,
+        model,
+        temperature=kwargs.get("temperature", 0.1),
+        base_url=kwargs.get("base_url"),
+        timeout=kwargs.get("timeout", 120)
+    )
 
 def document_intake_node(state: DocumentState) -> DocumentState:
     """Initial document intake and metadata extraction"""
@@ -699,11 +705,9 @@ def render_document_processing_interface():
             key='doc_llm_provider'
         )
 
-        model_options = MODEL_OPTIONS
-
         model = st.selectbox(
             "Model",
-            model_options[llm_provider],
+            MODEL_OPTIONS[llm_provider],
             key='doc_model'
         )
 

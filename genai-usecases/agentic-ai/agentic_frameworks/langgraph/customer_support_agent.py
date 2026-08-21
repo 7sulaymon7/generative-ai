@@ -31,7 +31,7 @@ if str(AGENTIC_AI_ROOT) not in sys.path:
     sys.path.insert(0, str(AGENTIC_AI_ROOT))
 
 from agentic_shared.catalog import MODEL_OPTIONS, PROVIDER_OPTIONS
-from agentic_shared.langchain_factory import create_support_llm as create_shared_support_llm
+from agentic_shared.langchain_factory import create_langchain_llm
 
 # Pydantic for structured outputs
 from pydantic import BaseModel, Field
@@ -448,7 +448,13 @@ def escalation_checker(issue_summary: str, sentiment: str, attempts: int) -> str
 # Support Agent Functions
 def create_support_llm(provider: str, model: str, **kwargs):
     """Create LLM instance for support agent with configurable parameters"""
-    return create_shared_support_llm(provider, model, **kwargs)
+    return create_langchain_llm(
+        provider,
+        model,
+        temperature=kwargs.get("temperature", 0.3),
+        base_url=kwargs.get("base_url"),
+        timeout=kwargs.get("timeout", 120)
+    )
 
 def issue_classifier(state: SupportState, llm) -> SupportState:
     """Classify customer issue and determine priority"""
@@ -680,11 +686,9 @@ def render_customer_support_interface():
             key='support_llm_provider'
         )
 
-        model_options = MODEL_OPTIONS
-
         model = st.selectbox(
             "Model",
-            model_options[llm_provider],
+            MODEL_OPTIONS[llm_provider],
             key='support_model'
         )
 

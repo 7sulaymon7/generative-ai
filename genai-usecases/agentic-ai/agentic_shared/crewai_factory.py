@@ -24,18 +24,15 @@ def create_crewai_llm(
     temperature=0.7,
     timeout=None,
     max_tokens=None,
-    case_insensitive=False,
-    api_key_mode="none",
-    include_api_key=False,
-    extra_excluded=None,
-    **kwargs
+    require_api_key=False,
+    **extra_params
 ):
     """Create a CrewAI LLM while preserving provider-specific defaults."""
-    comparison_provider = provider.lower() if case_insensitive else provider
+    comparison_provider = provider.lower()
     canonical_provider = next(
         (
             name for name in PROVIDER_PREFIXES
-            if (name.lower() if case_insensitive else name) == comparison_provider
+            if name.lower() == comparison_provider
         ),
         None
     )
@@ -44,15 +41,10 @@ def create_crewai_llm(
     api_key_value = None
     if key_name:
         api_key_value = os.getenv(key_name)
-        if api_key_mode == "strict":
-            if api_key_value:
-                os.environ[key_name] = api_key_value
-            elif comparison_provider.lower() != "ollama":
-                raise ValueError(f"Missing API key: {key_name} is not set in environment variables. Please set it to use {provider} models.")
-        elif api_key_mode == "guarded_set" and api_key_value:
+        if api_key_value:
             os.environ[key_name] = api_key_value
-        elif api_key_mode == "unguarded_set":
-            os.environ[key_name] = api_key_value
+        elif require_api_key and comparison_provider != "ollama":
+            raise ValueError(f"Missing API key: {key_name} is not set in environment variables. Please set it to use {provider} models.")
 
     if canonical_provider:
         formatted_model = f"{PROVIDER_PREFIXES[canonical_provider]}/{model}"
@@ -67,14 +59,12 @@ def create_crewai_llm(
         llm_params["timeout"] = timeout
     if max_tokens is not None:
         llm_params["max_tokens"] = max_tokens
-    if include_api_key and api_key_value:
-        llm_params["api_key"] = api_key_value
-    if canonical_provider == "Ollama" and "base_url" in kwargs:
-        llm_params["base_url"] = kwargs["base_url"]
+    if canonical_provider == "Ollama" and "base_url" in extra_params:
+        llm_params["base_url"] = extra_params["base_url"]
 
-    exclusions = set(extra_excluded or ())
-    for key, value in kwargs.items():
-        if key not in exclusions:
+    consumed_params = {"temperature", "timeout", "max_tokens", "model", "base_url", "api_key"}
+    for key, value in extra_params.items():
+        if key not in consumed_params:
             llm_params[key] = value
 
     return LLM(**llm_params)

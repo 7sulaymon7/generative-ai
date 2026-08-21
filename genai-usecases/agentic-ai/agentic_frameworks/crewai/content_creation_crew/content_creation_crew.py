@@ -244,8 +244,6 @@ class ContentCreationCrew:
             temperature=temperature,
             timeout=timeout,
             max_tokens=max_tokens,
-            include_api_key=True,
-            extra_excluded=['temperature', 'timeout', 'max_tokens', 'model', 'api_key'],
             **llm_kwargs
         )
 
@@ -507,12 +505,10 @@ def render_content_crew_interface():
             help="Choose your preferred AI model provider"
         )
 
-        model_options = MODEL_OPTIONS
-
         # Model Selection based on provider
         model = st.selectbox(
             "Model",
-            model_options[llm_provider],
+            MODEL_OPTIONS[llm_provider],
             key='content_model',
             help="Select the specific model variant"
         )

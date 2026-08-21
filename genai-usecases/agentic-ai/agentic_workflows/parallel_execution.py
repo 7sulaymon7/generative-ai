@@ -362,11 +362,9 @@ def render_parallel_execution_interface():
             key='parallel_llm_provider'
         )
 
-        model_options = MODEL_OPTIONS
-
         model = st.selectbox(
             "Model",
-            model_options[llm_provider],
+            MODEL_OPTIONS[llm_provider],
             key='parallel_model'
         )
 

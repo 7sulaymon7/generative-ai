@@ -350,9 +350,7 @@ class CodeReviewCrew:
             temperature=temperature,
             timeout=timeout,
             max_tokens=max_tokens,
-            case_insensitive=True,
-            api_key_mode="strict",
-            extra_excluded=['temperature', 'timeout', 'max_tokens', 'model', 'base_url'],
+            require_api_key=True,
             **llm_kwargs
         )
 
@@ -705,13 +703,11 @@ def render_code_review_interface():
 
         # Step 2: Create a list of available models for each AI provider
         # Each company has different models with different capabilities and speeds
-        available_models = MODEL_OPTIONS
-
         # Step 3: Let users choose which specific model to use
         # Show only the models available for their chosen provider
         selected_model = st.selectbox(
             "Model",                                           # Label shown to user
-            available_models[llm_provider],                    # Models for the chosen provider
+            MODEL_OPTIONS[llm_provider],                       # Models for the chosen provider
             key='code_model',                                  # Unique identifier
             help="Select the specific model variant"           # Tooltip explaining what this does
         )

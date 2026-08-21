@@ -753,9 +753,6 @@ class CrewAIOrchestrator:
             temperature=temperature,
             timeout=timeout,
             max_tokens=max_tokens,
-            case_insensitive=False,
-            api_key_mode="guarded_set",
-            extra_excluded=['temperature', 'model', 'base_url'],
             **llm_kwargs
         )
 
@@ -1010,7 +1007,13 @@ class LangGraphOrchestrator:
 
     def _create_llm(self, provider: str, model: str, **kwargs):
         """Create LLM instance for LangGraph (Ollama requires no API key)"""
-        return create_langchain_llm(provider, model, **kwargs)
+        return create_langchain_llm(
+            provider,
+            model,
+            temperature=kwargs.get("temperature", 0.3),
+            base_url=kwargs.get("base_url"),
+            timeout=kwargs.get("timeout", 120)
+        )
 
     def create_analysis_workflow(self) -> StateGraph:
         """Create LangGraph workflow for multi-step business analysis"""
@@ -1425,12 +1428,10 @@ async def render_orchestration_interface():
             help="Choose your preferred AI model provider (Ollama requires no API key)"
         )
 
-        model_options = MODEL_OPTIONS
-
         # Model Selection based on provider
         model = st.selectbox(
             "Model",
-            model_options[llm_provider],
+            MODEL_OPTIONS[llm_provider],
             key='mo_model',
             help="Select the specific model variant"
         )

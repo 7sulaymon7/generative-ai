@@ -420,11 +420,9 @@ def render_query_routing_interface():
             key='routing_llm_provider'
         )
 
-        model_options = MODEL_OPTIONS
-
         model = st.selectbox(
             "Model",
-            model_options[llm_provider],
+            MODEL_OPTIONS[llm_provider],
             key='routing_model'
         )
 

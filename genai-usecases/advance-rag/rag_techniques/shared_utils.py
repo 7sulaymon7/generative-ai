@@ -78,23 +78,3 @@ def display_docs(docs, title):
                 st.write("**Metadata:**")
                 for key, value in doc.metadata.items():
                     st.write(f"  {key}: {value}")
-
-
-def model_selectbox(options=GOOGLE_MODEL_OPTIONS):
-    return st.selectbox("Model Name", options)
-
-
-def temperature_slider(**kwargs):
-    return st.slider("Temperature", **kwargs)
-
-
-def chunk_size_slider(**kwargs):
-    return st.slider("Chunk Size", **kwargs)
-
-
-def chunk_overlap_slider(**kwargs):
-    return st.slider("Chunk Overlap", **kwargs)
-
-
-def top_k_slider(**kwargs):
-    return st.slider("Top-K Documents", **kwargs)

@@ -991,9 +991,6 @@ class DataAnalysisCrew:
             provider,
             model,
             temperature=temperature,
-            case_insensitive=False,
-            api_key_mode="unguarded_set",
-            extra_excluded=['temperature', 'model', 'base_url'],
             **llm_kwargs
         )
 
@@ -1182,12 +1179,10 @@ def render_crew_interface():
             help="Choose your preferred AI model provider"
         )
 
-        model_options = MODEL_OPTIONS
-
         # Model Selection based on provider
         model_name = st.selectbox(
             "Model",
-            model_options[llm_provider],
+            MODEL_OPTIONS[llm_provider],
             key='data_model_name',
             help="Select the specific model variant"
         )

@@ -1,24 +1,14 @@
 import streamlit as st
 from langchain_community.vectorstores import Chroma
 from langchain.prompts import ChatPromptTemplate
-import sys
-from pathlib import Path
-
-RAG_TECHNIQUES_DIR = Path(__file__).resolve().parent
-if str(RAG_TECHNIQUES_DIR) not in sys.path:
-    sys.path.insert(0, str(RAG_TECHNIQUES_DIR))
 
 from shared_utils import (
+    GOOGLE_MODEL_OPTIONS,
     bootstrap_google_api,
-    chunk_overlap_slider,
-    chunk_size_slider,
     create_gemini_embeddings,
     create_gemini_llm,
     display_docs,
     load_and_chunk_pdfs,
-    model_selectbox,
-    top_k_slider,
-    temperature_slider,
 )
 
 api_key = bootstrap_google_api()
@@ -171,11 +161,12 @@ with st.sidebar:
     st.header("⚙️ Configuration")
 
     # Model Selection
-    model_name = model_selectbox()
+    model_name = st.selectbox("Model Name", GOOGLE_MODEL_OPTIONS)
     st.markdown("Free-tier API Key: https://aistudio.google.com/apikey")
     
     # Temperature Configuration
-    temperature = temperature_slider(
+    temperature = st.slider(
+        "Temperature",
         min_value=0.0,
         max_value=1.0,
         value=0.5,
@@ -185,7 +176,8 @@ with st.sidebar:
     
     st.markdown("---")
     st.subheader("📝 Chunking Settings")
-    chunk_size = chunk_size_slider(
+    chunk_size = st.slider(
+        "Chunk Size",
         min_value=500,
         max_value=4000,
         value=1000,
@@ -193,7 +185,8 @@ with st.sidebar:
         help="Size of text chunks for processing"
     )
 
-    chunk_overlap = chunk_overlap_slider(
+    chunk_overlap = st.slider(
+        "Chunk Overlap",
         min_value=0,
         max_value=500,
         value=100,
@@ -203,7 +196,8 @@ with st.sidebar:
     
     st.markdown("---")
     st.subheader("🔍 Retrieval Settings")
-    top_k = top_k_slider(
+    top_k = st.slider(
+        "Top-K Documents",
         min_value=1,
         max_value=20,
         value=5,

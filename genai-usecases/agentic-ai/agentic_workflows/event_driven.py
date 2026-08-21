@@ -49,12 +49,6 @@ from queue import Queue
 from langchain_core.messages import HumanMessage, SystemMessage
 
 # Multi-provider LLM support
-# Ollama integration with error handling
-try:
-    from langchain_ollama import ChatOllama
-except ImportError:
-    ChatOllama = None
-
 AGENTIC_AI_ROOT = Path(__file__).resolve().parents[1]
 if str(AGENTIC_AI_ROOT) not in sys.path:
     sys.path.insert(0, str(AGENTIC_AI_ROOT))
@@ -471,9 +465,7 @@ def create_llm(provider: str, model: str, base_url: str = None):
     return create_langchain_llm(
         provider,
         model,
-        base_url=base_url,
-        ollama_available=ChatOllama is not None,
-        raise_on_unknown=True
+        base_url=base_url
     )
 
 # =============================================================================
@@ -520,11 +512,9 @@ def render_event_driven_interface():
             help="Select the LLM provider for reactive agent intelligence"
         )
 
-        model_options = MODEL_OPTIONS
-
         model = st.selectbox(
             "Model",
-            model_options[llm_provider],
+            MODEL_OPTIONS[llm_provider],
             key='event_model',
             help="Select the specific model for the chosen provider"
         )

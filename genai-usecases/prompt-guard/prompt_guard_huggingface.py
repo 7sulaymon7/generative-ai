@@ -1,12 +1,6 @@
 import streamlit as st
 import time
-import sys
-from pathlib import Path
 import torch
-
-PROMPT_GUARD_ROOT = Path(__file__).resolve().parent
-if str(PROMPT_GUARD_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROMPT_GUARD_ROOT))
 
 from prompt_guard_shared_utils import display_examples, display_model_info, display_result, inject_result_styles
 

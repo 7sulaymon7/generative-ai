@@ -468,11 +468,9 @@ def render_prompt_chaining_interface():
             help="Select the LLM provider for chain execution"
         )
 
-        model_options = MODEL_OPTIONS
-
         model = st.selectbox(
             "Model",
-            model_options[llm_provider],
+            MODEL_OPTIONS[llm_provider],
             key='chain_model',
             help="Select the specific model for the chosen provider"
         )

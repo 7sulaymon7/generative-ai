@@ -33,7 +33,7 @@ if str(AGENTIC_AI_ROOT) not in sys.path:
     sys.path.insert(0, str(AGENTIC_AI_ROOT))
 
 from agentic_shared.catalog import MODEL_OPTIONS, PROVIDER_OPTIONS
-from agentic_shared.langchain_factory import create_planning_llm as create_shared_planning_llm
+from agentic_shared.langchain_factory import create_langchain_llm
 
 # Pydantic for structured outputs
 from pydantic import BaseModel, Field
@@ -786,7 +786,13 @@ def progress_tracker(completed_tasks: str, all_tasks: str) -> str:
 # Task Planning Functions
 def create_planning_llm(provider: str, model: str, **kwargs):
     """Create LLM instance for task planning with configurable parameters"""
-    return create_shared_planning_llm(provider, model, **kwargs)
+    return create_langchain_llm(
+        provider,
+        model,
+        temperature=kwargs.get("temperature", 0.3),
+        base_url=kwargs.get("base_url"),
+        timeout=kwargs.get("timeout", 120)
+    )
 
 def project_analysis_node(state: TaskPlanningState, llm) -> TaskPlanningState:
     """Analyze project goal using AI and intelligent analysis tools"""
@@ -1042,11 +1048,9 @@ def render_task_planning_interface():
             key='planning_llm_provider'
         )
 
-        model_options = MODEL_OPTIONS
-
         model = st.selectbox(
             "Model",
-            model_options[llm_provider],
+            MODEL_OPTIONS[llm_provider],
             key='planning_model'
         )
 
