@@ -75,12 +75,8 @@ export default function UserPortal() {
   const loadMyContent = async () => {
     setLoadingContent(true);
     try {
-      const response = await contentAPI.getAllContent(null, 100);
-      // Filter content by current user
-      const userContent = response.content.filter(
-        c => c.user_id === user?.user_id?.toString() || c.username === user?.username
-      );
-      setMyContent(userContent);
+      const response = await contentAPI.getMyContent(100);
+      setMyContent(response.content);
     } catch (err) {
       console.error('Error loading content:', err);
     } finally {

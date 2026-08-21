@@ -1,5 +1,8 @@
 .DS_Store
 .env
+**/.env
+app.log
+**/databases/moderation_auth.db
 .huskyrc.json
 out
 log.log
