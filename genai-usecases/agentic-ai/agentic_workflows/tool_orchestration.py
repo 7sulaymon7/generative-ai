@@ -45,6 +45,7 @@ from enum import Enum
 
 # LangChain core components for LLM integration
 from langchain_core.messages import HumanMessage, SystemMessage
+
 AGENTIC_AI_ROOT = Path(__file__).resolve().parents[1]
 if str(AGENTIC_AI_ROOT) not in sys.path:
     sys.path.insert(0, str(AGENTIC_AI_ROOT))

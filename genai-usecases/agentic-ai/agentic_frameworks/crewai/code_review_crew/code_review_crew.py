@@ -701,9 +701,7 @@ def render_code_review_interface():
             help="Choose your preferred AI model provider"     # Tooltip help text
         )
 
-        # Step 2: Create a list of available models for each AI provider
-        # Each company has different models with different capabilities and speeds
-        # Step 3: Let users choose which specific model to use
+        # Step 2: Let users choose which specific model to use
         # Show only the models available for their chosen provider
         selected_model = st.selectbox(
             "Model",                                           # Label shown to user
