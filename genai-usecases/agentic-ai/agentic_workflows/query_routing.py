@@ -10,6 +10,7 @@ Intelligent query classification and routing to specialized processors
 import asyncio
 import streamlit as st
 import re
+import requests
 from typing import List, Dict, Any
 from datetime import datetime
 from dotenv import load_dotenv
@@ -462,7 +463,6 @@ def render_query_routing_interface():
 
             # Check Ollama status
             try:
-                import requests
                 response = requests.get(f"{ollama_base_url}/api/tags", timeout=3)
                 if response.status_code == 200:
                     st.success("✅ Ollama server is running")
@@ -474,8 +474,8 @@ def render_query_routing_interface():
                             st.info(f"📋 {len(models_data['models'])} models available")
                         else:
                             st.warning("⚠️ No models found. Pull a model first.")
-                    except:
-                        st.info("🔄 Ollama server connected")
+                    except ValueError as parse_error:
+                        st.info(f"🔄 Ollama server connected (model list unreadable: {parse_error})")
                 else:
                     st.error("❌ Ollama server not accessible")
             except Exception as e:

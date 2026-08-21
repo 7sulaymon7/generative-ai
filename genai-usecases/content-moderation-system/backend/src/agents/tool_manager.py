@@ -11,6 +11,7 @@ from typing import Dict, List, Any, Callable, Optional
 from datetime import datetime, timedelta
 from dataclasses import dataclass, field
 from enum import Enum
+import logging
 import time
 from collections import defaultdict
 
@@ -23,6 +24,8 @@ from ..utils.tools import (
     check_spam_indicators,
     detect_hate_speech_patterns
 )
+
+logger = logging.getLogger(__name__)
 
 
 class ToolCategory(Enum):
@@ -247,6 +250,11 @@ class ToolSandbox:
             except Exception as e:
                 last_error = str(e)
                 execution_time = (time.time() - start_time) * 1000
+                logger.warning(
+                    "Tool %r failed on attempt %s/%s",
+                    tool_name, retries + 1, self.max_retries + 1,
+                    exc_info=True
+                )
 
                 if self.enable_logging:
                     self._log_execution(
@@ -448,8 +456,11 @@ Selected tools:"""
 
                 return valid_tools[:max_tools]
 
-        except Exception:
-            pass
+        except (ValueError, TypeError):
+            logger.warning(
+                "Failed to parse tool selection from LLM response; using default tools",
+                exc_info=True
+            )
 
         # Fallback to default tools
         return ["detect_toxicity", "check_policy_violations", "analyze_text_sentiment"]

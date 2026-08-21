@@ -76,6 +76,14 @@ def search_web(query: str, num_results: int = 5, api_url: str = "http://localhos
         
         return data.get("result", "No results found")
         
+    except requests.exceptions.HTTPError as e:
+        detail = None
+        if e.response is not None:
+            try:
+                detail = e.response.json().get("detail")
+            except ValueError:
+                detail = e.response.text
+        return f"API Error: {detail or str(e)}"
     except requests.exceptions.RequestException as e:
         return f"API Error: {str(e)}"
 
@@ -131,8 +139,8 @@ def check_api_status(api_url: str = "http://localhost:8000"):
         response = requests.get(f"{api_url}/health", timeout=5)
         response.raise_for_status()
         return True, response.json()
-    except:
-        return False, None
+    except (requests.exceptions.RequestException, ValueError) as e:
+        return False, {"error": str(e)}
 
 def main():
     # Header
@@ -154,7 +162,11 @@ def main():
                 st.json(api_info)
         else:
             st.markdown('<p class="status-error">❌ Search API: Offline</p>', unsafe_allow_html=True)
-            st.error("Please start the FastAPI server")
+            reason = (api_info or {}).get("error")
+            st.error(
+                f"Please start the FastAPI server ({reason})" if reason
+                else "Please start the FastAPI server"
+            )
         
         # Gemini API Key status
         google_api_key = os.getenv("GOOGLE_API_KEY")

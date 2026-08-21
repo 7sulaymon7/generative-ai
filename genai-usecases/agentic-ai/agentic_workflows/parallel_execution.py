@@ -411,8 +411,8 @@ def render_parallel_execution_interface():
                             st.info(f"📋 {len(models_data['models'])} models available")
                         else:
                             st.warning("⚠️ No models found. Pull a model first.")
-                    except:
-                        st.info("🔄 Ollama server connected")
+                    except ValueError as parse_error:
+                        st.info(f"🔄 Ollama server connected (model list unreadable: {parse_error})")
                 else:
                     st.error("❌ Ollama server not accessible")
             except Exception as e:

@@ -12,12 +12,15 @@ from datetime import datetime
 from dataclasses import dataclass, field
 from enum import Enum
 import json
+import logging
 import time
 import sqlite3
 from contextlib import contextmanager
 
 from langchain_google_genai import ChatGoogleGenerativeAI
 from ..core.models import AgentDecision, ContentState
+
+logger = logging.getLogger(__name__)
 
 
 class EvaluationMetric(Enum):
@@ -397,8 +400,12 @@ class LLMJudge:
                 confidence=eval_data.get("confidence", 0.7),
                 judge_reasoning=eval_data.get("judge_reasoning", "")
             )
-        except Exception as e:
-            # Fallback evaluation
+        except (ValueError, KeyError, TypeError) as e:
+            logger.warning(
+                "Failed to parse judge evaluation for %s; using fallback scores",
+                decision.agent_name,
+                exc_info=True
+            )
             return JudgeEvaluation(
                 decision_id=f"{decision.agent_name}_{datetime.now().timestamp()}",
                 overall_score=7.0,
@@ -487,9 +494,10 @@ class ABTestingFramework:
         try:
             yield conn
             conn.commit()
-        except Exception as e:
+        except Exception:
             conn.rollback()
-            raise e
+            logger.exception("Database transaction failed; rolled back")
+            raise
         finally:
             conn.close()
 

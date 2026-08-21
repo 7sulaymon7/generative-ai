@@ -5,10 +5,13 @@ Handles user management, authentication, and role-based access control for moder
 
 import sqlite3
 import hashlib
+import logging
 import secrets
 from datetime import datetime
 from typing import Optional, Dict, List
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 
 class AuthDatabase:
@@ -135,6 +138,7 @@ class AuthDatabase:
             conn.commit()
             return True
         except sqlite3.IntegrityError:
+            logger.warning("User %r already exists or violates a constraint", username, exc_info=True)
             return False
         finally:
             if conn:
@@ -382,7 +386,10 @@ class AuthDatabase:
 
             conn.commit()
             return True
-        except Exception:
+        except sqlite3.Error:
+            logger.exception(
+                "Failed to assign moderator %s to content type %r", user_id, content_type
+            )
             return False
         finally:
             if conn:
@@ -473,7 +480,8 @@ class AuthDatabase:
 
             conn.commit()
             return True
-        except Exception:
+        except sqlite3.Error:
+            logger.exception("Failed to change password for user %s", user_id)
             return False
         finally:
             if conn:
@@ -534,8 +542,8 @@ class AuthDatabase:
 
             conn.commit()
             return cursor.rowcount > 0
-        except Exception as e:
-            print(f"Error updating password: {e}")
+        except sqlite3.Error:
+            logger.exception("Failed to update password for user %s", user_id)
             return False
         finally:
             if conn:
@@ -583,8 +591,8 @@ class AuthDatabase:
             conn.commit()
 
             return cursor.rowcount > 0
-        except Exception as e:
-            print(f"Error updating user: {e}")
+        except sqlite3.Error:
+            logger.exception("Failed to update user %s", user_id)
             return False
         finally:
             if conn:
@@ -605,8 +613,8 @@ class AuthDatabase:
 
             conn.commit()
             return cursor.rowcount > 0
-        except Exception as e:
-            print(f"Error deleting user: {e}")
+        except sqlite3.Error:
+            logger.exception("Failed to delete user %s", user_id)
             return False
         finally:
             if conn:

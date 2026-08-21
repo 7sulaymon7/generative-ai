@@ -5,6 +5,7 @@ using either Gemini's lightweight evaluation or RAGAS metrics.
 
 import logging
 import os
+import re
 from typing import Dict, List, Optional, Union, Any
 
 import plotly.graph_objects as go
@@ -18,6 +19,17 @@ from ragas.metrics import answer_relevancy, faithfulness, context_precision
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+
+def _parse_rating(rating_text: str, metric: str) -> float:
+    """Parse a 0-1 rating out of an LLM response, clamped to that range."""
+    matches = re.findall(r"0\.\d+|\d+\.?\d*", rating_text or "")
+    if not matches:
+        raise ValueError(
+            f"No numeric {metric} rating found in Gemini response: {rating_text!r}"
+        )
+    rating = float(matches[0])
+    return min(max(rating, 0.0), 1.0)
 
 
 class GeminiLightweightEvaluator:
@@ -78,21 +90,10 @@ class GeminiLightweightEvaluator:
                 contents=[prompt]
             )
             rating_text = response.text.strip()
-            
-            # Extract the numerical rating
-            if rating_text:
-                try:
-                    # Find the first float in the response
-                    import re
-                    matches = re.findall(r"0\.\d+|\d+\.?\d*", rating_text)
-                    if matches:
-                        rating = float(matches[0])
-                        return min(max(rating, 0.0), 1.0)  # Ensure value is between 0 and 1
-                except:
-                    pass
-        except Exception as e:
-            logger.error(f"Error evaluating answer relevancy with Gemini: {str(e)}")
-            raise e
+            return _parse_rating(rating_text, "answer relevancy")
+        except Exception:
+            logger.exception("Error evaluating answer relevancy with Gemini")
+            raise
                 
     def _evaluate_faithfulness(self, query: str, answer: str, contexts: List[str]) -> float:
         """Evaluate how faithful the answer is to the provided contexts"""
@@ -116,21 +117,10 @@ class GeminiLightweightEvaluator:
                 contents=[prompt]
             )
             rating_text = response.text.strip()
-            
-            # Extract the numerical rating
-            if rating_text:
-                try:
-                    # Find the first float in the response
-                    import re
-                    matches = re.findall(r"0\.\d+|\d+\.?\d*", rating_text)
-                    if matches:
-                        rating = float(matches[0])
-                        return min(max(rating, 0.0), 1.0)  # Ensure value is between 0 and 1
-                except:
-                    pass
-        except Exception as e:
-            logger.error(f"Error evaluating faithfulness with Gemini: {str(e)}")
-            raise e
+            return _parse_rating(rating_text, "faithfulness")
+        except Exception:
+            logger.exception("Error evaluating faithfulness with Gemini")
+            raise
     
     def _evaluate_context_precision(self, answer: str, ground_truth: str) -> float:
         """Evaluate how close the answer is to the ground truth"""
@@ -151,21 +141,10 @@ class GeminiLightweightEvaluator:
                 ]
             )
             rating_text = response.text.strip()
-            
-            # Extract the numerical rating
-            if rating_text:
-                try:
-                    # Find the first float in the response
-                    import re
-                    matches = re.findall(r"0\.\d+|\d+\.?\d*", rating_text)
-                    if matches:
-                        rating = float(matches[0])
-                        return min(max(rating, 0.0), 1.0)  # Ensure value is between 0 and 1
-                except:
-                    pass
-        except Exception as e:
-            logger.error(f"Error evaluating context precision with Gemini: {str(e)}")
-            raise e
+            return _parse_rating(rating_text, "context precision")
+        except Exception:
+            logger.exception("Error evaluating context precision with Gemini")
+            raise
 
 def evaluate_with_gemini(query, answer, contexts, ground_truth=None):
     """
@@ -188,8 +167,8 @@ def evaluate_with_gemini(query, answer, contexts, ground_truth=None):
             contexts=contexts,
             ground_truth=ground_truth
         )
-    except Exception as e:
-        logger.error(f"Gemini evaluation failed: {str(e)}")
+    except Exception:
+        logger.exception("Gemini evaluation failed; falling back to neutral scores")
         results = {"answer_relevancy": 0.5, "faithfulness": 0.5}
         if ground_truth:
             results["context_precision"] = 0.5
@@ -237,8 +216,8 @@ def process_results(results: Dict[str, Any], include_precision: bool) -> Dict[st
             
         return processed_results
         
-    except Exception as e:
-        logger.error(f"Results processing failed: {str(e)}")
+    except (KeyError, TypeError, ValueError):
+        logger.exception("Results processing failed")
         return create_empty_results(include_precision)
 
 def create_empty_results(include_precision: bool) -> Dict[str, float]:
@@ -268,8 +247,9 @@ def setup_environment(model_name: str, reuse_same_model: bool):
             # Use OpenAI as evaluator
             load_dotenv(override=True)
             os.environ["OPENAI_API_KEY"] = os.getenv("OPENAI_API_KEY")
-    except Exception as e:
-        logger.error(f"Environment setup failed: {str(e)}")
+    except Exception:
+        logger.exception("Environment setup failed")
+        raise
         
     return evaluator
 
@@ -324,8 +304,8 @@ def evaluate_single_query(
         # Process and return results
         return process_results(results, bool(ground_truth))
         
-    except Exception as e:
-        logger.error(f"Query evaluation failed: {str(e)}")
+    except Exception:
+        logger.exception("Query evaluation failed")
         return create_empty_results(bool(ground_truth))
 
 def create_evaluation_chart(eval_results: Dict[str, float]) -> go.Figure:

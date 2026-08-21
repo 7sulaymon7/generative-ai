@@ -198,6 +198,10 @@ class ContentModerationAgents:
                             "explicit_content": False
                         }
                 except json.JSONDecodeError:
+                    logger.warning(
+                        "Could not parse topic extraction response as JSON; using empty analysis",
+                        exc_info=True
+                    )
                     analysis_data = {
                         "topics": [],
                         "category": "general",

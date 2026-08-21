@@ -77,8 +77,10 @@ class ReRankingRAG:
                     # Try to rebuild the model to fix Pydantic issues
                     try:
                         FlashrankRerank.model_rebuild()
-                    except:
-                        pass
+                    except Exception as rebuild_error:
+                        st.info(
+                            f"FlashRank model rebuild skipped: {rebuild_error}"
+                        )
                     return FlashrankRerank(top_n=5), "FlashRank"
                 except ImportError:
                     st.warning("FlashRank not available. Install with: pip install flashrank")

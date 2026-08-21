@@ -12,9 +12,12 @@ from datetime import datetime
 from dataclasses import dataclass
 from enum import Enum
 import json
+import logging
 
 from langchain_google_genai import ChatGoogleGenerativeAI
 from ..core.models import ContentState, AgentDecision, DecisionType
+
+logger = logging.getLogger(__name__)
 
 
 class ReasoningStepType(Enum):
@@ -274,8 +277,11 @@ class PlanExecuteAgent:
                 created_at=datetime.now(),
                 updated_at=datetime.now()
             )
-        except Exception as e:
-            # Fallback to default plan
+        except (ValueError, KeyError, TypeError):
+            logger.warning(
+                "Failed to parse execution plan from LLM response; using default plan",
+                exc_info=True
+            )
             return self._create_default_plan()
 
     def execute_plan(
@@ -322,11 +328,19 @@ class PlanExecuteAgent:
                     })
                 except Exception as e:
                     if required:
+                        logger.exception(
+                            "Required plan step %s (%s) failed; flagging for human review",
+                            i + 1, agent_name
+                        )
                         state["requires_human_review"] = True
                         state["plan_execution_error"] = str(e)
                         break
                     else:
                         # Skip optional steps on error
+                        logger.warning(
+                            "Optional plan step %s (%s) failed; skipping",
+                            i + 1, agent_name, exc_info=True
+                        )
                         self.execution_history.append({
                             "step": i + 1,
                             "agent": agent_name,
@@ -453,8 +467,11 @@ class ReflexionCritic:
             ))
 
             return critique
-        except Exception as e:
-            # Fallback critique
+        except (ValueError, KeyError, TypeError) as e:
+            logger.warning(
+                "Failed to parse critique from LLM response; using neutral critique",
+                exc_info=True
+            )
             return {
                 "is_sound": True,
                 "confidence_assessment": "appropriate",
@@ -525,8 +542,13 @@ class ReflexionCritic:
                 current_decision.metadata["self_corrected"] = True
                 current_decision.metadata["correction_iteration"] = reflection_count + 1
 
-            except Exception:
-                # If improvement fails, keep original
+            except (ValueError, KeyError, TypeError):
+                # Keep the original decision when the improvement cannot be parsed
+                logger.warning(
+                    "Self-correction iteration %s failed; keeping previous decision",
+                    reflection_count + 1,
+                    exc_info=True
+                )
                 break
 
             reflection_count += 1

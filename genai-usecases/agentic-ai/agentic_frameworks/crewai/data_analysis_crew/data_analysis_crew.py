@@ -737,7 +737,8 @@ def generate_time_series_charts(df: pd.DataFrame) -> List[go.Figure]:
             try:
                 df[col] = pd.to_datetime(df[col])
                 date_cols.append(col)
-            except:
+            except (ValueError, TypeError) as parse_error:
+                print(f"[DataAnalysis] Column '{col}' is not parseable as datetime: {parse_error}")
                 continue
 
     if not date_cols:
@@ -1523,8 +1524,8 @@ def extract_business_insights_from_result(result, data_path: str) -> Dict[str, A
                             json_match = re.search(r'\{.*\}', task_output.raw, re.DOTALL)
                             if json_match:
                                 return json.loads(json_match.group())
-                        except:
-                            pass
+                        except (ValueError, TypeError) as parse_error:
+                            print(f"[DataAnalysis] Could not parse task output as JSON: {parse_error}")
 
         # If no insights found in result, generate them directly
         insights_tool = BusinessInsightsTool()
@@ -1566,8 +1567,8 @@ def extract_visualization_recommendations_from_result(result, data_path: str) ->
                             json_match = re.search(r'\{.*\}', task_output.raw, re.DOTALL)
                             if json_match:
                                 return json.loads(json_match.group())
-                        except:
-                            pass
+                        except (ValueError, TypeError) as parse_error:
+                            print(f"[DataAnalysis] Could not parse task output as JSON: {parse_error}")
 
         # If no visualizations found in result, generate them directly
         viz_tool = DataVisualizationTool()
