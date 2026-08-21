@@ -129,13 +129,21 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-# CORS middleware
+# CORS middleware - origins are explicit; a wildcard cannot be combined with credentials
+ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv(
+        "ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:3000"
+    ).split(",")
+    if origin.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 
@@ -603,7 +611,7 @@ async def health_check():
     }
 
 
-@app.get("/api/ml/status")
+@app.get("/api/ml/status", dependencies=[Depends(get_current_user)])
 async def ml_status_endpoint():
     """
     Get ML classifier status and configuration.
@@ -619,7 +627,7 @@ async def ml_status_endpoint():
     return status
 
 
-@app.post("/api/ml/reload")
+@app.post("/api/ml/reload", dependencies=[Depends(get_admin)])
 async def ml_reload_endpoint():
     """
     Reload ML models (admin only).
@@ -636,7 +644,7 @@ async def ml_reload_endpoint():
     return result
 
 
-@app.post("/api/content/submit", response_model=ContentResponse)
+@app.post("/api/content/submit", response_model=ContentResponse, dependencies=[Depends(get_current_user)])
 async def submit_content(submission: ContentSubmission, background_tasks: BackgroundTasks):
     """
     Submit content for moderation.
@@ -934,7 +942,7 @@ async def submit_content(submission: ContentSubmission, background_tasks: Backgr
 
 
 # NOTE: Specific routes MUST come before parameterized routes like {content_id}
-@app.get("/api/content/pending")
+@app.get("/api/content/pending", dependencies=[Depends(get_moderator)])
 async def get_pending_content(limit: int = 20):
     """Get content pending moderation or human review."""
     try:
@@ -962,7 +970,7 @@ async def get_pending_content(limit: int = 20):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/api/content/all")
+@app.get("/api/content/all", dependencies=[Depends(get_moderator)])
 async def get_all_content_endpoint(status: Optional[str] = None, limit: int = 100):
     """Get all content with optional status filter."""
     try:
@@ -986,7 +994,34 @@ async def get_all_content_endpoint(status: Optional[str] = None, limit: int = 10
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/api/content")
+@app.get("/api/content/mine")
+async def get_my_content(limit: int = 100, user: Dict[str, Any] = Depends(get_current_user)):
+    """Get the content submitted by the currently authenticated user."""
+    try:
+        content_list = db.get_all_content(limit=1000)
+
+        user_id = str(user['user_id'])
+        username = user['username']
+        my_content = []
+        for c in content_list:
+            if c.get("user_id") == user_id or c.get("username") == username:
+                if "status" not in c and "current_status" in c:
+                    c["status"] = c["current_status"]
+                my_content.append(c)
+            if len(my_content) >= limit:
+                break
+
+        return {
+            "count": len(my_content),
+            "content": my_content
+        }
+
+    except Exception as e:
+        logger.error(f"Error getting user content: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/content", dependencies=[Depends(get_moderator)])
 async def list_content(
     status: Optional[str] = None,
     limit: int = 100
@@ -1009,7 +1044,7 @@ async def list_content(
 
 
 # Parameterized route MUST come after specific routes like /pending and /all
-@app.get("/api/content/{content_id}")
+@app.get("/api/content/{content_id}", dependencies=[Depends(get_moderator)])
 async def get_content(content_id: str):
     """Get content details by ID."""
     try:
@@ -1069,7 +1104,7 @@ async def get_content(content_id: str):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.post("/api/content/appeal")
+@app.post("/api/content/appeal", dependencies=[Depends(get_current_user)])
 async def submit_appeal(appeal: AppealSubmission):
     """Submit an appeal for moderation decision."""
     try:
@@ -1148,7 +1183,7 @@ async def submit_appeal(appeal: AppealSubmission):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.post("/api/content/review")
+@app.post("/api/content/review", dependencies=[Depends(get_moderator)])
 async def manual_review(review: ManualReviewRequest):
     """Submit a manual review decision."""
     try:
@@ -1214,7 +1249,7 @@ async def manual_review(review: ManualReviewRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.post("/api/content/{content_id}/manual-review")
+@app.post("/api/content/{content_id}/manual-review", dependencies=[Depends(get_moderator)])
 async def manual_review_by_id(content_id: str, review: dict):
     """Submit a manual review decision for specific content."""
     try:
@@ -1334,7 +1369,7 @@ async def manual_review_by_id(content_id: str, review: dict):
 # Appeals API Endpoints
 # ═══════════════════════════════════════════════════════════════════════════════
 
-@app.post("/api/appeals/submit")
+@app.post("/api/appeals/submit", dependencies=[Depends(get_current_user)])
 async def submit_appeal_new(appeal: AppealSubmission):
     """Submit an appeal for a moderation decision."""
     try:
@@ -1381,7 +1416,7 @@ async def submit_appeal_new(appeal: AppealSubmission):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/api/appeals/pending")
+@app.get("/api/appeals/pending", dependencies=[Depends(get_moderator)])
 async def get_pending_appeals(limit: int = 20):
     """Get pending appeals awaiting review."""
     try:
@@ -1401,7 +1436,7 @@ async def get_pending_appeals(limit: int = 20):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/api/appeals/all")
+@app.get("/api/appeals/all", dependencies=[Depends(get_moderator)])
 async def get_all_appeals_endpoint(status: Optional[str] = None, limit: int = 100):
     """Get all appeals with optional status filter."""
     try:
@@ -1438,7 +1473,7 @@ async def get_all_appeals_endpoint(status: Optional[str] = None, limit: int = 10
 
 
 # NOTE: /content/{content_id} must come BEFORE /{appeal_id} to avoid "content" being matched as appeal_id
-@app.get("/api/appeals/content/{content_id}")
+@app.get("/api/appeals/content/{content_id}", dependencies=[Depends(get_moderator)])
 async def get_appeals_by_content(content_id: str):
     """Get all appeals for a specific content item."""
     try:
@@ -1456,7 +1491,7 @@ async def get_appeals_by_content(content_id: str):
 
 
 # Parameterized route - must come after specific routes like /pending, /all, /content/{id}
-@app.get("/api/appeals/{appeal_id}")
+@app.get("/api/appeals/{appeal_id}", dependencies=[Depends(get_moderator)])
 async def get_appeal_by_id(appeal_id: str):
     """Get appeal details by ID."""
     try:
@@ -1490,7 +1525,7 @@ async def get_appeal_by_id(appeal_id: str):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/api/appeals/user/{user_id}")
+@app.get("/api/appeals/user/{user_id}", dependencies=[Depends(get_current_user)])
 async def get_user_appeals(user_id: str):
     """Get all appeals submitted by a specific user."""
     try:
@@ -1524,7 +1559,7 @@ async def get_user_appeals(user_id: str):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.post("/api/appeals/{appeal_id}/review")
+@app.post("/api/appeals/{appeal_id}/review", dependencies=[Depends(get_senior_moderator)])
 async def review_appeal(appeal_id: str, review_data: dict):
     """Review and decide on an appeal."""
     try:
@@ -1665,7 +1700,7 @@ async def review_appeal(appeal_id: str, review_data: dict):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/api/users/{user_id}")
+@app.get("/api/users/{user_id}", dependencies=[Depends(get_moderator)])
 async def get_user_profile(user_id: str):
     """Get user profile by ID."""
     try:
@@ -1683,7 +1718,7 @@ async def get_user_profile(user_id: str):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/api/statistics")
+@app.get("/api/statistics", dependencies=[Depends(get_moderator)])
 async def get_statistics():
     """Get system statistics."""
     try:
@@ -1720,7 +1755,7 @@ async def get_statistics():
 # HUMAN-IN-THE-LOOP (HITL) ENDPOINTS
 # ============================================================================
 
-@app.get("/api/hitl/queue")
+@app.get("/api/hitl/queue", dependencies=[Depends(get_moderator)])
 async def get_hitl_queue(
     priority: Optional[str] = None,
     limit: int = 50
@@ -1798,7 +1833,7 @@ async def get_hitl_queue(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/api/hitl/review/{content_id}")
+@app.get("/api/hitl/review/{content_id}", dependencies=[Depends(get_moderator)])
 async def get_hitl_review_details(content_id: str):
     """
     Get detailed information for a pending HITL review.
@@ -1906,7 +1941,7 @@ async def get_hitl_review_details(content_id: str):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.post("/api/hitl/review/{content_id}")
+@app.post("/api/hitl/review/{content_id}", dependencies=[Depends(get_senior_moderator)])
 async def submit_hitl_review(content_id: str, review: HITLReviewRequest):
     """
     Submit a human decision for pending HITL review.
@@ -2035,7 +2070,7 @@ async def submit_hitl_review(content_id: str, review: HITLReviewRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.delete("/api/hitl/queue/{content_id}")
+@app.delete("/api/hitl/queue/{content_id}", dependencies=[Depends(get_senior_moderator)])
 async def remove_from_hitl_queue(content_id: str, reason: str = "manually_removed"):
     """
     Remove content from HITL queue without processing.
@@ -2065,7 +2100,7 @@ async def remove_from_hitl_queue(content_id: str, reason: str = "manually_remove
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/api/hitl/config")
+@app.get("/api/hitl/config", dependencies=[Depends(get_moderator)])
 async def get_hitl_config():
     """
     Get the current HITL configuration.
@@ -2088,7 +2123,7 @@ async def get_hitl_config():
 # Analytics API Endpoints
 # ═══════════════════════════════════════════════════════════════════════════════
 
-@app.get("/api/analytics/metrics")
+@app.get("/api/analytics/metrics", dependencies=[Depends(get_moderator)])
 async def get_system_metrics():
     """
     Get overall system metrics for the dashboard.
@@ -2159,7 +2194,7 @@ async def get_system_metrics():
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/api/analytics/agent-performance")
+@app.get("/api/analytics/agent-performance", dependencies=[Depends(get_moderator)])
 async def get_agent_performance(agent_name: str = None):
     """
     Get performance metrics for moderation agents.
@@ -2234,7 +2269,7 @@ async def get_agent_performance(agent_name: str = None):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/api/analytics/learning")
+@app.get("/api/analytics/learning", dependencies=[Depends(get_moderator)])
 async def get_learning_metrics(agent_name: str = None, days: int = 30):
     """
     Get learning/improvement metrics over time.
@@ -2342,7 +2377,7 @@ async def get_learning_metrics(agent_name: str = None, days: int = 30):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/api/analytics/decisions")
+@app.get("/api/analytics/decisions", dependencies=[Depends(get_moderator)])
 async def get_decision_history(agent_name: str = None, limit: int = 100):
     """
     Get historical decision data for analysis.
@@ -2363,7 +2398,7 @@ async def get_decision_history(agent_name: str = None, limit: int = 100):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/api/analytics/appeal-trends")
+@app.get("/api/analytics/appeal-trends", dependencies=[Depends(get_moderator)])
 async def get_appeal_trends(days: int = 30):
     """
     Get appeal statistics and trends.
@@ -2399,7 +2434,7 @@ async def get_appeal_trends(days: int = 30):
 # Users API Endpoints
 # ═══════════════════════════════════════════════════════════════════════════════
 
-@app.get("/api/users/{user_id}/reputation")
+@app.get("/api/users/{user_id}/reputation", dependencies=[Depends(get_moderator)])
 async def get_user_reputation(user_id: str):
     """
     Get reputation details for a specific user.
@@ -2429,7 +2464,7 @@ async def get_user_reputation(user_id: str):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/api/users/{user_id}/history")
+@app.get("/api/users/{user_id}/history", dependencies=[Depends(get_moderator)])
 async def get_user_history(user_id: str, limit: int = 50):
     """
     Get content and moderation history for a user.
@@ -2459,7 +2494,7 @@ async def get_user_history(user_id: str, limit: int = 50):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.post("/api/users/{user_id}/status")
+@app.post("/api/users/{user_id}/status", dependencies=[Depends(get_senior_moderator)])
 async def update_user_status(user_id: str, status: dict):
     """
     Update a user's status (e.g., suspend, ban, restore).
@@ -2512,7 +2547,7 @@ class StoryCommentSubmission(BaseModel):
     parent_comment_id: Optional[str] = Field(None, description="Parent comment ID for replies")
 
 
-@app.post("/api/stories/submit")
+@app.post("/api/stories/submit", dependencies=[Depends(get_current_user)])
 async def submit_story(submission: StorySubmission):
     """
     Submit a new story for moderation.
@@ -2715,7 +2750,7 @@ async def submit_story(submission: StorySubmission):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/api/stories")
+@app.get("/api/stories", dependencies=[Depends(get_current_user)])
 async def get_stories(visible_only: bool = True, limit: int = 50):
     """
     Get all stories.
@@ -2736,7 +2771,7 @@ async def get_stories(visible_only: bool = True, limit: int = 50):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/api/stories/pending")
+@app.get("/api/stories/pending", dependencies=[Depends(get_moderator)])
 async def get_pending_stories(limit: int = 50):
     """Get stories pending moderation."""
     try:
@@ -2752,7 +2787,7 @@ async def get_pending_stories(limit: int = 50):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/api/stories/user/{user_id}")
+@app.get("/api/stories/user/{user_id}", dependencies=[Depends(get_current_user)])
 async def get_user_stories(user_id: str, limit: int = 50):
     """Get stories by a specific user."""
     try:
@@ -2768,7 +2803,7 @@ async def get_user_stories(user_id: str, limit: int = 50):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/api/stories/{story_id}")
+@app.get("/api/stories/{story_id}", dependencies=[Depends(get_current_user)])
 async def get_story(story_id: str, include_comments: bool = True):
     """
     Get a story by ID with optional comments.
@@ -2799,7 +2834,7 @@ async def get_story(story_id: str, include_comments: bool = True):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.post("/api/stories/{story_id}/comments")
+@app.post("/api/stories/{story_id}/comments", dependencies=[Depends(get_current_user)])
 async def submit_story_comment(story_id: str, submission: StoryCommentSubmission):
     """
     Submit a comment on a story.
@@ -3013,7 +3048,7 @@ async def submit_story_comment(story_id: str, submission: StoryCommentSubmission
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/api/stories/{story_id}/comments")
+@app.get("/api/stories/{story_id}/comments", dependencies=[Depends(get_current_user)])
 async def get_story_comments(story_id: str, visible_only: bool = True):
     """Get all comments for a story."""
     try:
@@ -3037,7 +3072,7 @@ async def get_story_comments(story_id: str, visible_only: bool = True):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.get("/api/stories/comments/pending")
+@app.get("/api/stories/comments/pending", dependencies=[Depends(get_moderator)])
 async def get_pending_comments(limit: int = 50):
     """Get comments pending moderation."""
     try:

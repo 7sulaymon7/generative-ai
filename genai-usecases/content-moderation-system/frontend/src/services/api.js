@@ -102,6 +102,11 @@ export const contentAPI = {
     return response.data;
   },
 
+  getMyContent: async (limit = 100) => {
+    const response = await api.get('/api/content/mine', { params: { limit } });
+    return response.data;
+  },
+
   getAllContent: async (status = null, limit = 100) => {
     const params = { limit };
     if (status) params.status = status;

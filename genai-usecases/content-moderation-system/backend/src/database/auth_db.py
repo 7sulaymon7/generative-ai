@@ -3,12 +3,21 @@ Authentication Database Module for Content Moderation Platform
 Handles user management, authentication, and role-based access control for moderators
 """
 
+import os
 import sqlite3
 import hashlib
 import secrets
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional, Dict, List
 from pathlib import Path
+
+# Password hashing parameters
+PBKDF2_ALGORITHM = "pbkdf2_sha256"
+PBKDF2_ITERATIONS = 240000
+PBKDF2_SALT_BYTES = 16
+
+# Session lifetime (hours)
+SESSION_TTL_HOURS = int(os.getenv("SESSION_TTL_HOURS", "12"))
 
 
 class AuthDatabase:
@@ -105,9 +114,42 @@ class AuthDatabase:
         conn.commit()
         conn.close()
 
-    def hash_password(self, password: str) -> str:
-        """Hash a password using SHA-256"""
-        return hashlib.sha256(password.encode()).hexdigest()
+    def hash_password(self, password: str, salt: str = None) -> str:
+        """Hash a password with PBKDF2-HMAC-SHA256 and a random per-user salt.
+
+        Returns a self-describing string: pbkdf2_sha256$<iterations>$<salt>$<hash>
+        """
+        salt = salt or secrets.token_hex(PBKDF2_SALT_BYTES)
+        digest = hashlib.pbkdf2_hmac(
+            "sha256", password.encode(), salt.encode(), PBKDF2_ITERATIONS
+        ).hex()
+        return f"{PBKDF2_ALGORITHM}${PBKDF2_ITERATIONS}${salt}${digest}"
+
+    def verify_password(self, password: str, stored_hash: str) -> bool:
+        """Verify a password against a stored hash.
+
+        Supports the legacy unsalted SHA-256 format so existing accounts keep
+        working; those hashes are upgraded on the next successful login.
+        """
+        if not stored_hash:
+            return False
+
+        parts = stored_hash.split("$")
+        if len(parts) == 4 and parts[0] == PBKDF2_ALGORITHM:
+            _, iterations, salt, digest = parts
+            candidate = hashlib.pbkdf2_hmac(
+                "sha256", password.encode(), salt.encode(), int(iterations)
+            ).hex()
+            return secrets.compare_digest(candidate, digest)
+
+        # Legacy unsalted SHA-256 hash
+        legacy = hashlib.sha256(password.encode()).hexdigest()
+        return secrets.compare_digest(legacy, stored_hash)
+
+    @staticmethod
+    def _needs_rehash(stored_hash: str) -> bool:
+        """True when a stored hash uses an outdated format."""
+        return not stored_hash.startswith(f"{PBKDF2_ALGORITHM}$")
 
     def create_user(self, username: str, password: str, full_name: str,
                    role: str, email: str = None, phone: str = None) -> bool:
@@ -147,27 +189,32 @@ class AuthDatabase:
             conn = self.get_connection()
             cursor = conn.cursor()
 
-            password_hash = self.hash_password(password)
-
             cursor.execute('''
-                SELECT user_id, username, full_name, role, email, phone, is_active
+                SELECT user_id, username, full_name, role, email, phone, is_active, password_hash
                 FROM users
-                WHERE username = ? AND password_hash = ? AND is_active = 1
-            ''', (username, password_hash))
+                WHERE username = ? AND is_active = 1
+            ''', (username,))
 
             user = cursor.fetchone()
 
-            if user:
-                # Update last login
+            if not user or not self.verify_password(password, user['password_hash']):
+                return None
+
+            # Update last login and transparently upgrade legacy hashes
+            cursor.execute('''
+                UPDATE users SET last_login = ? WHERE user_id = ?
+            ''', (datetime.now().isoformat(), user['user_id']))
+
+            if self._needs_rehash(user['password_hash']):
                 cursor.execute('''
-                    UPDATE users SET last_login = ? WHERE user_id = ?
-                ''', (datetime.now().isoformat(), user['user_id']))
-                conn.commit()
+                    UPDATE users SET password_hash = ? WHERE user_id = ?
+                ''', (self.hash_password(password), user['user_id']))
 
-                user_dict = dict(user)
-                return user_dict
+            conn.commit()
 
-            return None
+            user_dict = dict(user)
+            user_dict.pop('password_hash', None)
+            return user_dict
         finally:
             if conn:
                 conn.close()
@@ -180,11 +227,12 @@ class AuthDatabase:
             cursor = conn.cursor()
 
             session_id = secrets.token_urlsafe(32)
+            expires_at = (datetime.now() + timedelta(hours=SESSION_TTL_HOURS)).isoformat()
 
             cursor.execute('''
-                INSERT INTO user_sessions (session_id, user_id, ip_address)
-                VALUES (?, ?, ?)
-            ''', (session_id, user_id, ip_address))
+                INSERT INTO user_sessions (session_id, user_id, expires_at, ip_address)
+                VALUES (?, ?, ?, ?)
+            ''', (session_id, user_id, expires_at, ip_address))
 
             conn.commit()
             return session_id
@@ -200,7 +248,8 @@ class AuthDatabase:
             cursor = conn.cursor()
 
             cursor.execute('''
-                SELECT u.user_id, u.username, u.full_name, u.role, u.email, u.phone
+                SELECT u.user_id, u.username, u.full_name, u.role, u.email, u.phone,
+                       s.expires_at
                 FROM users u
                 JOIN user_sessions s ON u.user_id = s.user_id
                 WHERE s.session_id = ? AND u.is_active = 1
@@ -208,9 +257,18 @@ class AuthDatabase:
 
             user = cursor.fetchone()
 
-            if user:
-                return dict(user)
-            return None
+            if not user:
+                return None
+
+            user_dict = dict(user)
+            expires_at = user_dict.pop('expires_at', None)
+
+            if expires_at and datetime.fromisoformat(expires_at) <= datetime.now():
+                cursor.execute('DELETE FROM user_sessions WHERE session_id = ?', (session_id,))
+                conn.commit()
+                return None
+
+            return user_dict
         finally:
             if conn:
                 conn.close()

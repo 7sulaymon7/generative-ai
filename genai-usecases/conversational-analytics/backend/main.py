@@ -1,4 +1,5 @@
 import os
+import secrets as secrets_module
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List
 
@@ -68,6 +69,10 @@ feedback_collection = db.sentiment_analytics
 SECRET_KEY = os.environ.get("SECRET_KEY")  # Set this securely in production
 if not SECRET_KEY:
     raise ValueError("SECRET_KEY not set in environment variables")
+
+# Separate key for privileged self-registration so the JWT signing secret is never
+# accepted as a request header value
+ADMIN_REGISTRATION_KEY = os.environ.get("ADMIN_REGISTRATION_KEY")
 
 GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")
 if not GOOGLE_API_KEY:
@@ -157,7 +162,11 @@ async def register(user: User, admin_key: str = Header(None, alias="X-Admin-Key"
     user_dict = user.dict()
     user_dict["password"] = hashed_password
 
-    if admin_key and admin_key == SECRET_KEY:
+    if (
+        admin_key
+        and ADMIN_REGISTRATION_KEY
+        and secrets_module.compare_digest(admin_key, ADMIN_REGISTRATION_KEY)
+    ):
         user_dict["role"] = UserRole.ADMIN
     else:
         user_dict["role"] = UserRole.USER
