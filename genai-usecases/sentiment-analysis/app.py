@@ -7,6 +7,7 @@ Extracts sentiment and aggressiveness scores from customer call data stored in P
 """
 
 import streamlit as st
+import logging
 import os
 import requests
 import traceback
@@ -59,12 +60,15 @@ class Classification(BaseModel):
 # BACKEND CODE - BUSINESS LOGIC
 # ================================
 
+logger = logging.getLogger(__name__)
+
 def check_ollama_status(base_url: str) -> bool:
     """Check if Ollama server is running and accessible"""
     try:
         response = requests.get(f"{base_url}/api/tags", timeout=5)
         return response.status_code == 200
-    except:
+    except requests.exceptions.RequestException as e:
+        logger.warning("Ollama server at %s is unreachable: %s", base_url, e)
         return False
 
 
@@ -173,10 +177,14 @@ def fetch_customer_calls(config: Dict[str, Any]) -> Optional[List[Dict]]:
         cursor.execute("SELECT * FROM customer_calls ORDER BY id")
         records = cursor.fetchall()
         return [dict(record) for record in records]
-    except sqlite3.OperationalError:
-        # Tables don't exist yet
+    except sqlite3.OperationalError as e:
+        # Typically the tables don't exist yet, but surface the reason either way
+        logger.warning("Could not read customer_calls: %s", e)
+        if "no such table" not in str(e).lower():
+            st.error(f"Database error reading customer calls: {e}")
         return None
     except Exception as e:
+        logger.exception("Error fetching customer calls")
         st.error(f"Error fetching customer calls: {str(e)}")
         return None
     finally:
@@ -225,10 +233,14 @@ def get_tagging_results(config: Dict[str, Any]) -> Optional[List[Dict]]:
         """)
         records = cursor.fetchall()
         return [dict(record) for record in records]
-    except sqlite3.OperationalError:
-        # Tables don't exist yet
+    except sqlite3.OperationalError as e:
+        # Typically the tables don't exist yet, but surface the reason either way
+        logger.warning("Could not read customer_tagging: %s", e)
+        if "no such table" not in str(e).lower():
+            st.error(f"Database error reading tagging results: {e}")
         return None
     except Exception as e:
+        logger.exception("Error fetching tagging results")
         st.error(f"Error fetching tagging results: {str(e)}")
         return None
     finally:

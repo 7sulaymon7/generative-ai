@@ -19,6 +19,7 @@ Architecture:
 # Standard library imports
 import asyncio
 import json
+import logging
 import os
 import time
 import operator
@@ -65,6 +66,8 @@ load_dotenv()
 os.environ["OTEL_SDK_DISABLED"] = "true"              # Disable OpenTelemetry
 os.environ["CREWAI_DISABLE_MEMORY"] = "true"          # Disable memory for speed
 os.environ["CREWAI_LOG_LEVEL"] = "ERROR"              # Reduce verbosity
+
+logger = logging.getLogger(__name__)
 
 
 # =============================================================================
@@ -144,11 +147,13 @@ class MarketAnalysisTool(BaseTool):
                     feed = feedparser.parse(url)
                     for entry in feed.entries[:3]:  # Get top 3 items
                         news_items.append(f"• {entry.title} ({entry.published[:10]})")
-                except:
+                except Exception as exc:
+                    logger.warning("_fetch_market_news failed: %s", exc)
                     continue
 
             return news_items[:5] if news_items else ["• Market data temporarily unavailable"]
-        except:
+        except Exception as exc:
+            logger.warning("_fetch_market_news failed: %s", exc)
             return ["• Market data temporarily unavailable"]
 
     def _fetch_industry_data(self, market_segment: str) -> Dict[str, Any]:
@@ -177,11 +182,12 @@ class MarketAnalysisTool(BaseTool):
                     if market_caps:
                         avg_market_cap = sum(market_caps) / len(market_caps)
                         market_data["avg_public_company_value"] = f"${avg_market_cap:.1f}B"
-                except:
-                    pass
+                except Exception as exc:
+                    logger.warning("_fetch_industry_data failed: %s", exc)
 
             return market_data
-        except:
+        except Exception as exc:
+            logger.warning("_fetch_industry_data failed: %s", exc)
             return {
                 "growth_rate": "Market data updating",
                 "market_size": "Analysis in progress",
@@ -274,11 +280,13 @@ class CompetitiveAnalysisTool(BaseTool):
                         "pe_ratio": info.get('trailingPE', 0)
                     }
                     competitors.append(competitor_data)
-                except:
+                except Exception as exc:
+                    logger.warning("_fetch_competitor_financial_data failed: %s", exc)
                     continue
 
             return competitors
-        except:
+        except Exception as exc:
+            logger.warning("_fetch_competitor_financial_data failed: %s", exc)
             return []
 
     def _fetch_industry_news(self, industry: str) -> List[str]:
@@ -296,11 +304,13 @@ class CompetitiveAnalysisTool(BaseTool):
                     feed = feedparser.parse(url)
                     for entry in feed.entries[:2]:
                         news_items.append(f"• {entry.title}")
-                except:
+                except Exception as exc:
+                    logger.warning("_fetch_industry_news failed: %s", exc)
                     continue
 
             return news_items[:4] if news_items else ["• Competitive intelligence updating"]
-        except:
+        except Exception as exc:
+            logger.warning("_fetch_industry_news failed: %s", exc)
             return ["• Competitive intelligence updating"]
 
     def _run(self, industry: str) -> str:
@@ -391,7 +401,8 @@ class FinancialModelingTool(BaseTool):
             try:
                 tnx_hist = treasury.history(period="5d")
                 risk_free_rate = tnx_hist['Close'][-1] if len(tnx_hist) > 0 else 4.5
-            except:
+            except Exception as exc:
+                logger.warning("_get_market_benchmarks failed: %s", exc)
                 risk_free_rate = 4.5  # Default fallback
 
             # Get SaaS/tech company benchmarks
@@ -413,7 +424,8 @@ class FinancialModelingTool(BaseTool):
                     # Get gross margin if available
                     if info.get('grossMargins'):
                         gross_margins.append(info['grossMargins'] * 100)
-                except:
+                except Exception as exc:
+                    logger.warning("_get_market_benchmarks failed: %s", exc)
                     continue
 
             # Calculate averages
@@ -427,7 +439,8 @@ class FinancialModelingTool(BaseTool):
                 "avg_gross_margin": avg_gross_margin,
                 "market_conditions": "favorable" if spy_return > 0 else "challenging"
             }
-        except:
+        except Exception as exc:
+            logger.warning("_get_market_benchmarks failed: %s", exc)
             # Fallback to reasonable defaults
             return {
                 "spy_monthly_return": 2.1,
@@ -451,7 +464,8 @@ class FinancialModelingTool(BaseTool):
             }
 
             return indicators
-        except:
+        except Exception as exc:
+            logger.warning("_get_economic_indicators failed: %s", exc)
             return {
                 "inflation_environment": "moderate",
                 "interest_rate_environment": "elevated",
@@ -570,7 +584,8 @@ class RiskAssessmentTool(BaseTool):
                 "market_risk_level": market_risk,
                 "market_sentiment": "bearish" if tech_performance < -5 else "neutral" if tech_performance < 5 else "bullish"
             }
-        except:
+        except Exception as exc:
+            logger.warning("_get_market_volatility_indicators failed: %s", exc)
             return {
                 "vix": 20,
                 "tech_performance": 2.1,
@@ -591,9 +606,11 @@ class RiskAssessmentTool(BaseTool):
                         regulatory_items.append(f"• {entry.title}")
 
                 return regulatory_items if regulatory_items else ["• Regulatory environment monitoring active"]
-            except:
+            except Exception as exc:
+                logger.warning("_get_regulatory_environment failed: %s", exc)
                 return ["• Regulatory environment monitoring active"]
-        except:
+        except Exception as exc:
+            logger.warning("_get_regulatory_environment failed: %s", exc)
             return ["• Regulatory environment monitoring active"]
 
     def _get_economic_risks(self) -> Dict[str, str]:
@@ -611,7 +628,8 @@ class RiskAssessmentTool(BaseTool):
             }
 
             return economic_risks
-        except:
+        except Exception as exc:
+            logger.warning("_get_economic_risks failed: %s", exc)
             return {
                 "inflation_risk": "moderate",
                 "interest_rate_risk": "elevated",
@@ -1516,7 +1534,8 @@ async def render_orchestration_interface():
                             st.info(f"📋 {len(models_data['models'])} models available")
                         else:
                             st.warning("⚠️ No models found. Pull a model first.")
-                    except:
+                    except ValueError as exc:
+                        logger.warning("Could not parse Ollama model list: %s", exc)
                         st.info("🔄 Ollama server connected")
                 else:
                     st.error("❌ Ollama server not accessible")

@@ -7,6 +7,7 @@ Configuration is done through the UI sidebar
 """
 
 import streamlit as st
+import logging
 import os
 import requests
 from typing import Optional
@@ -42,12 +43,15 @@ DEFAULT_CONFIG = {
 # BACKEND CODE - BUSINESS LOGIC
 # ================================
 
+logger = logging.getLogger(__name__)
+
 def check_ollama_status(base_url: str) -> bool:
     """BACKEND: Check if Ollama server is running and accessible"""
     try:
         response = requests.get(f"{base_url}/api/tags", timeout=5)
         return response.status_code == 200
-    except:
+    except requests.exceptions.RequestException as e:
+        logger.warning("Ollama server at %s is unreachable: %s", base_url, e)
         return False
 
 

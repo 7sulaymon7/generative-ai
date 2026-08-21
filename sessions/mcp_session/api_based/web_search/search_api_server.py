@@ -77,8 +77,8 @@ class SerpApiClient:
             search = GoogleSearch(params)
             results = await asyncio.to_thread(search.get_dict)
             return results
-        except Exception as e:
-            logger.error(f"SerpApi search error: {e}")
+        except Exception:
+            logger.exception("SerpApi search error")
             raise
 
 # Initialize SerpApi client
@@ -158,7 +158,7 @@ async def web_search(request: SearchRequest):
         )
         
     except Exception as e:
-        logger.error(f"Search error: {e}")
+        logger.exception("Search error for query %r", request.query)
         raise HTTPException(
             status_code=500,
             detail=f"Search failed: {str(e)}"
@@ -189,7 +189,10 @@ async def simple_search(
     Simple search endpoint returning formatted text (for LLM consumption)
     """
     if not serpapi_client:
-        return {"error": "SERPAPI_API_KEY not configured"}
+        raise HTTPException(
+            status_code=500,
+            detail="SERPAPI_API_KEY not configured"
+        )
     
     try:
         results = await serpapi_client.search(q, num_results)
@@ -218,7 +221,11 @@ async def simple_search(
         return {"result": "\n".join(formatted_results)}
         
     except Exception as e:
-        return {"error": f"Search failed: {str(e)}"}
+        logger.exception("Simple search failed for query %r", q)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Search failed: {str(e)}"
+        )
 
 @app.get("/health")
 async def health_check():

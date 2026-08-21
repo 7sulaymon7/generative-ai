@@ -14,6 +14,7 @@ import yaml
 import json
 import os
 import re
+import requests
 from typing import Dict, List, Optional, Any
 from datetime import datetime
 from pathlib import Path
@@ -641,8 +642,8 @@ class CodeReviewCrew:
                         # Also update progress bar if available
                         if hasattr(st.session_state, 'progress_bar') and st.session_state.progress_bar:
                             st.session_state.progress_bar.progress(progress_percentage)
-                    except:
-                        pass  # Fail silently if UI update fails
+                    except Exception as ui_error:
+                        print(f"[CrewAI Callback] Progress UI update failed: {ui_error}")
 
             except Exception as e:
                 print(f"[CrewAI Callback Error] {str(e)}")
@@ -787,14 +788,13 @@ def render_code_review_interface():
 
             # Check Ollama status
             try:
-                import requests
                 response = requests.get(f"{ollama_base_url}/api/tags", timeout=3)
                 if response.status_code == 200:
                     st.success("✅ Ollama server is running")
                 else:
                     st.error("❌ Ollama server not accessible")
-            except:
-                st.error("❌ Cannot connect to Ollama server")
+            except requests.exceptions.RequestException as conn_error:
+                st.error(f"❌ Cannot connect to Ollama server: {conn_error}")
                 st.markdown("**Setup Instructions:**")
                 st.code("1. Install Ollama from https://ollama.com\n2. Run: ollama serve\n3. Pull model: ollama pull " + model)
 

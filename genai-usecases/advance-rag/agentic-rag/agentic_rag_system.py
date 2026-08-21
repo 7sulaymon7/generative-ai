@@ -21,6 +21,7 @@ import asyncio
 # Core LangChain imports
 from langchain_core.documents import Document
 from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.exceptions import OutputParserException
 from langchain_core.output_parsers import PydanticOutputParser
 from langchain_core.tools import BaseTool
 
@@ -39,7 +40,7 @@ from langgraph.graph import StateGraph, START, END
 from tavily import TavilyClient
 
 # Pydantic for structured outputs
-from pydantic import BaseModel, Field, PrivateAttr
+from pydantic import BaseModel, Field, PrivateAttr, ValidationError
 
 # Environment
 from dotenv import load_dotenv
@@ -399,8 +400,11 @@ class AgenticRAGSystem:
             # Try to parse structured output
             try:
                 analysis = parser.parse(response.content)
-            except:
-                # Fallback to basic analysis
+            except (OutputParserException, ValidationError):
+                logger.warning(
+                    "Could not parse query analysis for %r; using basic analysis",
+                    state.original_query, exc_info=True
+                )
                 analysis = QueryAnalysis(
                     complexity="moderate",
                     main_intent=state.original_query,

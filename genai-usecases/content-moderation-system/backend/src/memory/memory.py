@@ -595,8 +595,12 @@ class ModerationMemoryManager:
 
                         # Apply exponential decay
                         temporal_weight = decay_factor ** (days_old / decay_days)
-                    except:
-                        temporal_weight = 1.0  # Default if parsing fails
+                    except (TypeError, ValueError):
+                        logger.warning(
+                            "Unparseable timestamp %r for decision %s; no temporal decay applied",
+                            timestamp_str, doc_id
+                        )
+                        temporal_weight = 1.0
 
                     # Combined score
                     weighted_similarity = base_similarity * temporal_weight

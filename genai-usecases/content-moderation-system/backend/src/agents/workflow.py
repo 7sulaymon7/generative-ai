@@ -251,7 +251,8 @@ def create_moderation_workflow(db: ModerationDatabase, use_checkpointer: bool = 
     if enable_learning:
         try:
             learning_tracker = LearningTracker()
-        except Exception as learn_error:
+        except Exception:
+            logger.exception("Failed to initialize LearningTracker; continuing without learning")
             learning_tracker = None
 
     # Initialize guardrails
