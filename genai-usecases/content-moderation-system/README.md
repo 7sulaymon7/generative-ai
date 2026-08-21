@@ -18,6 +18,7 @@
 - [🏗️ Architecture & Agents](#🏗️-architecture--agents)
 - [🧑‍⚖️ Human-in-the-Loop (HITL) System](#🧑‍⚖️-human-in-the-loop-hitl-system)
 - [📂 Project Structure](#📂-project-structure)
+- [🧪 Running Tests](#🧪-running-tests)
 - [🔧 REST API Endpoints](#🔧-rest-api-endpoints)
 - [🛠️ Technology Stack](#🛠️-technology-stack)
 - [🎓 Project Highlights & Learning Outcomes](#🎓-project-highlights--learning-outcomes)
@@ -281,7 +282,8 @@ content-moderation-system/
 │   │   ├── ml/                    # HateBERT/DistilBERT classifiers
 │   │   └── memory/                # Vector store logic
 │   ├── main.py                    # FastAPI entry point
-│   └── scripts/                   # Data initialization tools
+│   ├── scripts/                   # Data initialization tools
+│   └── tests/                     # Unit tests (pytest)
 │
 ├── frontend/
 │   ├── src/
@@ -297,6 +299,20 @@ content-moderation-system/
 │   └── vite.config.js             # Vite configuration
 ├── .gitignore                     # Git ignore file
 └── README.md                      # This file
+```
+
+## 🧪 Running Tests
+
+Unit tests for the backend live in `backend/tests` and run offline (no API key or
+ML model download required).
+
+```bash
+cd backend
+pip install -r requirements-dev.txt
+pytest
+
+# With a coverage report
+pytest --cov=src --cov-report=term-missing
 ```
 
 ## 🔧 REST API Endpoints

@@ -1,0 +1,8 @@
+# Test dependencies for the backend unit test suite.
+# Install with: pip install -r requirements-dev.txt
+pytest>=8.2
+pytest-cov>=5.0
+
+# Imported by src/ml/guardrails.py and src/utils/evaluation.py (also pinned in
+# requirements.txt). The unit tests never make network calls.
+langchain-google-genai==3.2.0
