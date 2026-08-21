@@ -12,7 +12,7 @@ Features:
 
 import streamlit as st
 import json
-import os
+import sys
 from pathlib import Path
 from typing import Annotated, TypedDict, Literal, List, Dict, Any
 from dotenv import load_dotenv
@@ -25,11 +25,13 @@ from langgraph.checkpoint.memory import MemorySaver
 # LangChain imports
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 from langchain_core.tools import tool
-from langchain_openai import ChatOpenAI
-from langchain_anthropic import ChatAnthropic
-from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_groq import ChatGroq
-from langchain_ollama import ChatOllama
+
+AGENTIC_AI_ROOT = Path(__file__).resolve().parents[2]
+if str(AGENTIC_AI_ROOT) not in sys.path:
+    sys.path.insert(0, str(AGENTIC_AI_ROOT))
+
+from agentic_shared.catalog import MODEL_OPTIONS, PROVIDER_OPTIONS
+from agentic_shared.langchain_factory import create_langchain_llm
 
 # Pydantic for structured outputs
 from pydantic import BaseModel, Field
@@ -446,39 +448,13 @@ def escalation_checker(issue_summary: str, sentiment: str, attempts: int) -> str
 # Support Agent Functions
 def create_support_llm(provider: str, model: str, **kwargs):
     """Create LLM instance for support agent with configurable parameters"""
-    temperature = kwargs.get('temperature', 0.3)
-
-    if provider == "Ollama":
-        return ChatOllama(
-            model=model,
-            temperature=temperature,
-            base_url=kwargs.get('base_url', "http://localhost:11434"),
-            timeout=kwargs.get('timeout', 120)
-        )
-    elif provider == "Gemini":
-        return ChatGoogleGenerativeAI(
-            model=model,
-            api_key=os.getenv("GEMINI_API_KEY"),
-            temperature=temperature
-        )
-    elif provider == "Groq":
-        return ChatGroq(
-            model=model,
-            api_key=os.getenv("GROQ_API_KEY"),
-            temperature=temperature
-        )
-    elif provider == "Anthropic":
-        return ChatAnthropic(
-            model=model,
-            api_key=os.getenv("ANTHROPIC_API_KEY"),
-            temperature=temperature
-        )
-    elif provider == "OpenAI":
-        return ChatOpenAI(
-            model=model,
-            api_key=os.getenv("OPENAI_API_KEY"),
-            temperature=temperature
-        )
+    return create_langchain_llm(
+        provider,
+        model,
+        temperature=kwargs.get("temperature", 0.3),
+        base_url=kwargs.get("base_url"),
+        timeout=kwargs.get("timeout", 120)
+    )
 
 def issue_classifier(state: SupportState, llm) -> SupportState:
     """Classify customer issue and determine priority"""
@@ -706,26 +682,13 @@ def render_customer_support_interface():
         # LLM Selection
         llm_provider = st.selectbox(
             "LLM Provider",
-            ["Gemini", "Ollama", "Groq", "Anthropic", "OpenAI"],
+            PROVIDER_OPTIONS,
             key='support_llm_provider'
         )
 
-        model_options = {
-            # Ollama: Free Open Models, runs on your local system (no API key required)
-            "Ollama": ["llama3.2:1b", "llama3.2:3b", "llama3.1:8b", "gemma2:2b", "gemma2:9b", "qwen2.5:1.5b", "qwen2.5:3b", "qwen2.5:7b", "codestral:22b", "deepseek-coder:1.3b"],
-            # Gemini: Google's Gemini models (requires API key)
-            "Gemini": ["gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-2.0-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"],
-            # Groq: Open Models (requires API key)
-            "Groq": ["llama-3.1-8b-instant", "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "openai/gpt-oss-120b"],
-            # Anthropic: Claude AI models, good at reasoning & Coding (requires API key)
-            "Anthropic": ["claude-sonnet-4-20250514", "claude-opus-4-1-20250805", "claude-opus-4-20250514", "claude-3-7-sonnet-latest", "claude-3-5-haiku-latest"],
-            # OpenAI: ChatGPT and GPT models, good at reasoning(requires API key)
-            "OpenAI": ["gpt-4.1", "gpt-4.1-mini", "gpt-4.1-nano", "gpt-4o", "gpt-5", "gpt-5-mini", "gpt-5-nano"]
-        }
-
         model = st.selectbox(
             "Model",
-            model_options[llm_provider],
+            MODEL_OPTIONS[llm_provider],
             key='support_model'
         )
 

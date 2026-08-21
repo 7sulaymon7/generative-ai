@@ -20,12 +20,14 @@ Architecture:
 import asyncio
 import json
 import os
+import sys
+from pathlib import Path
 import time
 import operator
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Dict, Any, Optional, Annotated, TypedDict, List, Union
+from typing import Dict, Any, Optional, Annotated, TypedDict, List
 
 # Third-party imports
 import pandas as pd
@@ -38,7 +40,7 @@ import feedparser
 from datetime import datetime
 
 # CrewAI Framework imports
-from crewai import Agent, Task, Crew, LLM as CrewAILLM, Process
+from crewai import Agent, Task, Crew, Process
 from crewai.tools import BaseTool
 
 # LangGraph Framework imports
@@ -48,11 +50,14 @@ from langgraph.graph.message import add_messages
 # LangChain imports
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.tools import tool
-from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_ollama import ChatOllama
-from langchain_groq import ChatGroq
-from langchain_anthropic import ChatAnthropic
-from langchain_openai import ChatOpenAI
+
+AGENTIC_AI_ROOT = Path(__file__).resolve().parents[1]
+if str(AGENTIC_AI_ROOT) not in sys.path:
+    sys.path.insert(0, str(AGENTIC_AI_ROOT))
+
+from agentic_shared.catalog import MODEL_OPTIONS
+from agentic_shared.crewai_factory import create_crewai_llm
+from agentic_shared.langchain_factory import create_langchain_llm
 
 # Load environment variables
 load_dotenv()
@@ -738,53 +743,18 @@ class CrewAIOrchestrator:
 
     def _create_llm(self, provider: str, model: str, **kwargs):
         """Create LLM instance with provider-specific configuration (Ollama requires no API key)"""
-
-        # Handle provider-specific API keys (not needed for Ollama)
-        provider_keys = {
-            "Gemini": "GEMINI_API_KEY",
-            "Groq": "GROQ_API_KEY",
-            "Anthropic": "ANTHROPIC_API_KEY",
-            "OpenAI": "OPENAI_API_KEY"
-        }
-
-        key_name = provider_keys.get(provider)
-        if key_name:
-            api_key_value = os.getenv(key_name)
-            if api_key_value:
-                os.environ[key_name] = api_key_value
-
-        # Format model name with provider prefix for proper LiteLLM routing
-        if provider.lower() == 'ollama':
-            formatted_model = f"ollama/{model}"  # No API key required
-        elif provider.lower() == 'gemini':
-            formatted_model = f"gemini/{model}"
-        elif provider.lower() == 'groq':
-            formatted_model = f"groq/{model}"
-        elif provider.lower() == 'anthropic':
-            formatted_model = f"anthropic/{model}"
-        elif provider.lower() == 'openai':
-            formatted_model = f"openai/{model}"
-        else:
-            formatted_model = model
-
-        # Create LLM parameters
-        llm_params = {
-            'model': formatted_model,
-            'temperature': kwargs.get('temperature', 0.3),
-            'max_tokens': kwargs.get('max_tokens', 2000),  # Limit tokens for faster response
-            'timeout': kwargs.get('timeout', 60)  # Shorter timeout
-        }
-
-        # Add Ollama-specific parameters
-        if provider.lower() == 'ollama' and 'base_url' in kwargs:
-            llm_params['base_url'] = kwargs['base_url']
-
-        # Add any additional kwargs that don't conflict
-        for key, value in kwargs.items():
-            if key not in ['temperature', 'model', 'base_url']:
-                llm_params[key] = value
-
-        return CrewAILLM(**llm_params)
+        llm_kwargs = dict(kwargs)
+        temperature = llm_kwargs.pop('temperature', 0.3)
+        timeout = llm_kwargs.pop('timeout', 60)
+        max_tokens = llm_kwargs.pop('max_tokens', 2000)
+        return create_crewai_llm(
+            provider,
+            model,
+            temperature=temperature,
+            timeout=timeout,
+            max_tokens=max_tokens,
+            **llm_kwargs
+        )
 
     def create_market_research_crew(self, task_input: str) -> Crew:
         """Create specialized market research crew with optimized agents"""
@@ -1037,25 +1007,13 @@ class LangGraphOrchestrator:
 
     def _create_llm(self, provider: str, model: str, **kwargs):
         """Create LLM instance for LangGraph (Ollama requires no API key)"""
-        if provider == "Ollama":
-            return ChatOllama(
-                model=model,
-                base_url=kwargs.get('base_url', 'http://localhost:11434'),
-                temperature=0.3,
-                timeout=120
-            )
-        elif provider == "Gemini":
-            return ChatGoogleGenerativeAI(
-                model=model,
-                api_key=os.getenv("GEMINI_API_KEY"),
-                temperature=0.3
-            )
-        elif provider == "Groq":
-            return ChatGroq(model=model, api_key=os.getenv("GROQ_API_KEY"), temperature=0.3)
-        elif provider == "Anthropic":
-            return ChatAnthropic(model=model, api_key=os.getenv("ANTHROPIC_API_KEY"), temperature=0.3)
-        elif provider == "OpenAI":
-            return ChatOpenAI(model=model, api_key=os.getenv("OPENAI_API_KEY"), temperature=0.3)
+        return create_langchain_llm(
+            provider,
+            model,
+            temperature=kwargs.get("temperature", 0.3),
+            base_url=kwargs.get("base_url"),
+            timeout=kwargs.get("timeout", 120)
+        )
 
     def create_analysis_workflow(self) -> StateGraph:
         """Create LangGraph workflow for multi-step business analysis"""
@@ -1470,23 +1428,10 @@ async def render_orchestration_interface():
             help="Choose your preferred AI model provider (Ollama requires no API key)"
         )
 
-        model_options = {
-            # Ollama: Free Open Models, runs on your local system (no API key required)
-            "Ollama": ["llama3.2:1b", "llama3.2:3b", "llama3.1:8b", "gemma2:2b", "gemma2:9b", "qwen2.5:1.5b", "qwen2.5:3b", "qwen2.5:7b", "codestral:22b", "deepseek-coder:1.3b"],
-            # Gemini: Google's Gemini models (requires API key)
-            "Gemini": ["gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-2.0-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"],
-            # Groq: Open Models (requires API key)
-            "Groq": ["llama-3.1-8b-instant", "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "openai/gpt-oss-120b"],
-            # Anthropic: Claude AI models, good at reasoning & Coding (requires API key)
-            "Anthropic": ["claude-sonnet-4-20250514", "claude-opus-4-1-20250805", "claude-opus-4-20250514", "claude-3-7-sonnet-latest", "claude-3-5-haiku-latest"],
-            # OpenAI: ChatGPT and GPT models, good at reasoning(requires API key)
-            "OpenAI": ["gpt-4.1", "gpt-4.1-mini", "gpt-4.1-nano", "gpt-4o", "gpt-5", "gpt-5-mini", "gpt-5-nano"]
-        }
-
         # Model Selection based on provider
         model = st.selectbox(
             "Model",
-            model_options[llm_provider],
+            MODEL_OPTIONS[llm_provider],
             key='mo_model',
             help="Select the specific model variant"
         )

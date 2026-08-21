@@ -38,6 +38,8 @@ from typing import List, Dict, Any, Callable
 from datetime import datetime
 from dotenv import load_dotenv
 import os
+import sys
+from pathlib import Path
 from dataclasses import dataclass
 from enum import Enum
 from collections import defaultdict
@@ -46,17 +48,12 @@ from queue import Queue
 # LangChain core components for LLM integration
 from langchain_core.messages import HumanMessage, SystemMessage
 
-# Multi-provider LLM support
-from langchain_openai import ChatOpenAI
-from langchain_anthropic import ChatAnthropic
-from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_groq import ChatGroq
+AGENTIC_AI_ROOT = Path(__file__).resolve().parents[1]
+if str(AGENTIC_AI_ROOT) not in sys.path:
+    sys.path.insert(0, str(AGENTIC_AI_ROOT))
 
-# Ollama integration with error handling
-try:
-    from langchain_ollama import ChatOllama
-except ImportError:
-    ChatOllama = None
+from agentic_shared.catalog import MODEL_OPTIONS, PROVIDER_OPTIONS
+from agentic_shared.langchain_factory import create_langchain_llm
 
 # Load environment configuration
 load_dotenv()
@@ -464,23 +461,11 @@ def create_llm(provider: str, model: str, base_url: str = None):
         ValueError: If provider is not supported
         ConnectionError: If API keys are missing or invalid
     """
-    if provider == "Ollama" and ChatOllama:
-        return ChatOllama(
-            model=model,
-            base_url=base_url or 'http://localhost:11434',
-            temperature=0.3,
-            timeout=120
-        )
-    elif provider == "Gemini":
-        return ChatGoogleGenerativeAI(model=model, api_key=os.getenv("GEMINI_API_KEY"), temperature=0.3)
-    elif provider == "Groq":
-        return ChatGroq(model=model, api_key=os.getenv("GROQ_API_KEY"), temperature=0.3)
-    elif provider == "Anthropic":
-        return ChatAnthropic(model=model, api_key=os.getenv("ANTHROPIC_API_KEY"), temperature=0.3)
-    elif provider == "OpenAI":
-        return ChatOpenAI(model=model, api_key=os.getenv("OPENAI_API_KEY"), temperature=0.3)
-    else:
-        raise ValueError(f"Unsupported provider: {provider}")
+    return create_langchain_llm(
+        provider,
+        model,
+        base_url=base_url
+    )
 
 # =============================================================================
 # FRONTEND: STREAMLIT INTERFACE AND USER INTERACTIONS
@@ -521,27 +506,14 @@ def render_event_driven_interface():
 
         llm_provider = st.selectbox(
             "LLM Provider",
-            ["Gemini", "Ollama", "Groq", "Anthropic", "OpenAI"],
+            PROVIDER_OPTIONS,
             key='event_llm_provider',
             help="Select the LLM provider for reactive agent intelligence"
         )
 
-        model_options = {
-            # Ollama: Free Open Models, runs on your local system (no API key required)
-            "Ollama": ["llama3.2:1b", "llama3.2:3b", "llama3.1:8b", "gemma2:2b", "gemma2:9b", "qwen2.5:1.5b", "qwen2.5:3b", "qwen2.5:7b", "codestral:22b", "deepseek-coder:1.3b"],
-            # Gemini: Google's Gemini models (requires API key)
-            "Gemini": ["gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-2.0-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"],
-            # Groq: Open Models (requires API key)
-            "Groq": ["llama-3.1-8b-instant", "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "openai/gpt-oss-120b"],
-            # Anthropic: Claude AI models, good at reasoning & Coding (requires API key)
-            "Anthropic": ["claude-sonnet-4-20250514", "claude-opus-4-1-20250805", "claude-opus-4-20250514", "claude-3-7-sonnet-latest", "claude-3-5-haiku-latest"],
-            # OpenAI: ChatGPT and GPT models, good at reasoning(requires API key)
-            "OpenAI": ["gpt-4.1", "gpt-4.1-mini", "gpt-4.1-nano", "gpt-4o", "gpt-5", "gpt-5-mini", "gpt-5-nano"]
-        }
-
         model = st.selectbox(
             "Model",
-            model_options[llm_provider],
+            MODEL_OPTIONS[llm_provider],
             key='event_model',
             help="Select the specific model for the chosen provider"
         )

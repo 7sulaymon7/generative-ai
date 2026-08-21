@@ -1,69 +1,34 @@
 import streamlit as st
-from langchain_google_genai import ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings
 from langchain_community.vectorstores import Chroma
-from langchain.text_splitter import RecursiveCharacterTextSplitter
 from langchain.prompts import ChatPromptTemplate
-from langchain_community.document_loaders import PyPDFLoader
-import tempfile
-import os
-import nest_asyncio
 
-# Apply the patch to allow nested event loops
-nest_asyncio.apply()
+from shared_utils import (
+    GOOGLE_MODEL_OPTIONS,
+    bootstrap_google_api,
+    create_gemini_embeddings,
+    create_gemini_llm,
+    display_docs,
+    load_and_chunk_pdfs,
+)
 
-# Environment Variables
-from dotenv import load_dotenv
-
-load_dotenv()
-
-# Ensure the GOOGLE_API_KEY is set in the environment
-api_key = os.getenv("GOOGLE_API_KEY")
-if not api_key:
-    raise ValueError("GOOGLE_API_KEY environment variable is not set. Please set it at .env file before running the app.")
-os.environ["GOOGLE_API_KEY"] = api_key
+api_key = bootstrap_google_api()
 
 class BasicRAG:
     def __init__(self, model_name, temperature, chunk_size, chunk_overlap, top_k):
         # Using Gemini models
-        self.llm = ChatGoogleGenerativeAI(
-            model=model_name,
-            temperature=temperature
-        )
-        
-        self.embeddings = GoogleGenerativeAIEmbeddings(
-            model="models/gemini-embedding-001",
-            google_api_key=api_key
-        )
+        self.llm = create_gemini_llm(model_name, temperature)
+        self.embeddings = create_gemini_embeddings(api_key)
         self.chunk_size = chunk_size
         self.chunk_overlap = chunk_overlap
         self.top_k = top_k
         
     def load_pdfs(self, pdf_files):
-        all_docs = []
-        for pdf_file in pdf_files:
-            # Save uploaded file temporarily
-            with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp_file:
-                tmp_file.write(pdf_file.read())
-                tmp_file_path = tmp_file.name
-            
-            # Load PDF
-            loader = PyPDFLoader(tmp_file_path)
-            docs = loader.load()
-            all_docs.extend([doc.page_content for doc in docs])
-            
-            # Clean up temp file
-            os.unlink(tmp_file_path)
-        
-        # Create text splitter
-        text_splitter = RecursiveCharacterTextSplitter(
-            chunk_size=self.chunk_size, 
-            chunk_overlap=self.chunk_overlap
+        texts = load_and_chunk_pdfs(
+            pdf_files,
+            self.chunk_size,
+            self.chunk_overlap,
+            add_metadata_ids=True
         )
-        texts = text_splitter.create_documents(all_docs)
-        
-        # Add unique IDs to each text chunk
-        for idx, text in enumerate(texts):
-            text.metadata["id"] = idx
         
         # Create vector store and retriever
         self.vectorstore = Chroma.from_documents(texts, self.embeddings)
@@ -115,17 +80,6 @@ class BasicRAG:
 
     def run(self, query):
         return self.basic_rag(query)
-
-# Helper function for displaying documents
-def display_docs(docs, title):
-    st.subheader(title)
-    for i, doc in enumerate(docs):
-        with st.expander(f"Document {i + 1}"):
-            st.write(f"**Content:**\n{doc.page_content}")
-            if hasattr(doc, 'metadata') and doc.metadata:
-                st.write("**Metadata:**")
-                for key, value in doc.metadata.items():
-                    st.write(f"  {key}: {value}")
 
 # Streamlit App
 st.set_page_config(page_title="Basic RAG", page_icon="📚", layout="wide")
@@ -207,11 +161,7 @@ with st.sidebar:
     st.header("⚙️ Configuration")
 
     # Model Selection
-    model_name = st.selectbox("Model Name", [
-        "gemini-2.5-pro", 
-        "gemini-2.5-flash", 
-        "gemini-2.0-pro"
-    ])
+    model_name = st.selectbox("Model Name", GOOGLE_MODEL_OPTIONS)
     st.markdown("Free-tier API Key: https://aistudio.google.com/apikey")
     
     # Temperature Configuration
@@ -359,4 +309,3 @@ if st.button("Ask"):
             st.info("Make sure you have set GOOGLE_API_KEY in your .env file")
     else:
         st.error("Please upload PDFs and enter a question")
-
