@@ -12,7 +12,7 @@ Features:
 import streamlit as st
 import yaml
 import json
-import os
+import sys
 from typing import Dict, List, Optional, Any
 from datetime import datetime
 from pathlib import Path
@@ -22,6 +22,13 @@ from dotenv import load_dotenv
 from crewai import Agent, Task, Crew, LLM, Process
 from crewai.tools import BaseTool
 from pydantic import BaseModel, Field
+
+AGENTIC_AI_ROOT = Path(__file__).resolve().parents[3]
+if str(AGENTIC_AI_ROOT) not in sys.path:
+    sys.path.insert(0, str(AGENTIC_AI_ROOT))
+
+from agentic_shared.catalog import MODEL_OPTIONS, PROVIDER_OPTIONS
+from agentic_shared.crewai_factory import create_crewai_llm
 
 
 load_dotenv()
@@ -251,49 +258,17 @@ class ResearchCrew:
 
     def _create_llm(self, provider: str, model: str, **kwargs) -> LLM:
         """Create LLM instance with proper configuration"""
-        provider_keys = {
-            "Gemini": "GEMINI_API_KEY",
-            "Groq": "GROQ_API_KEY",
-            "Anthropic": "ANTHROPIC_API_KEY",
-            "OpenAI": "OPENAI_API_KEY"       
-        }
-
-        key_name = provider_keys.get(provider)
-        if key_name:
-            api_key_value = os.getenv(key_name)
-            if api_key_value:
-                os.environ[key_name] = api_key_value
-
-        # Format model name with provider prefix for proper LiteLLM routing
-        if provider.lower() == 'ollama':
-            formatted_model = f"ollama/{model}"
-        elif provider.lower() == 'gemini':
-            formatted_model = f"gemini/{model}"
-        elif provider.lower() == 'groq':
-            formatted_model = f"groq/{model}"
-        elif provider.lower() == 'anthropic':
-            formatted_model = f"anthropic/{model}"
-        elif provider.lower() == 'openai':
-            formatted_model = f"openai/{model}"
-        else:
-            formatted_model = model
-
-        # Create LLM parameters (simplified to match working pattern)
-        llm_params = {
-            'model': formatted_model,
-            'temperature': kwargs.get('temperature', 0.7)
-        }
-
-        # Add Ollama-specific parameters
-        if provider.lower() == 'ollama' and 'base_url' in kwargs:
-            llm_params['base_url'] = kwargs['base_url']
-
-        # Add any additional kwargs that don't conflict
-        for key, value in kwargs.items():
-            if key not in ['temperature', 'model', 'base_url']:
-                llm_params[key] = value
-
-        return LLM(**llm_params)
+        llm_kwargs = dict(kwargs)
+        temperature = llm_kwargs.pop('temperature', 0.7)
+        return create_crewai_llm(
+            provider,
+            model,
+            temperature=temperature,
+            case_insensitive=False,
+            api_key_mode="guarded_set",
+            extra_excluded=['temperature', 'model', 'base_url'],
+            **llm_kwargs
+        )
 
     def _create_agents(self, llm_provider: str, model_name: str, **llm_kwargs) -> List[Agent]:
         """Create agents from YAML configuration"""
@@ -547,23 +522,12 @@ def render_research_crew_interface():
         # LLM Provider Selection
         llm_provider = st.selectbox(
             "LLM Provider",
-            ["Gemini", "Ollama", "Groq", "Anthropic", "OpenAI"],
+            PROVIDER_OPTIONS,
             key='research_llm_provider',
             help="Choose your preferred AI model provider"
         )
 
-        model_options = {
-            # Ollama: Free Open Models, runs on your local system (no API key required)
-            "Ollama": ["llama3.2:1b", "llama3.2:3b", "llama3.1:8b", "gemma2:2b", "gemma2:9b", "qwen2.5:1.5b", "qwen2.5:3b", "qwen2.5:7b", "codestral:22b", "deepseek-coder:1.3b"],
-            # Gemini: Google's Gemini models (requires API key)
-            "Gemini": ["gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-2.0-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"],
-            # Groq: Open Models (requires API key)
-            "Groq": ["llama-3.1-8b-instant", "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "openai/gpt-oss-120b"],
-            # Anthropic: Claude AI models, good at reasoning & Coding (requires API key)
-            "Anthropic": ["claude-sonnet-4-20250514", "claude-opus-4-1-20250805", "claude-opus-4-20250514", "claude-3-7-sonnet-latest", "claude-3-5-haiku-latest"],
-            # OpenAI: ChatGPT and GPT models, good at reasoning(requires API key)
-            "OpenAI": ["gpt-4.1", "gpt-4.1-mini", "gpt-4.1-nano", "gpt-4o", "gpt-5", "gpt-5-mini", "gpt-5-nano"]
-        }
+        model_options = MODEL_OPTIONS
 
         # Model Selection based on provider
         model = st.selectbox(

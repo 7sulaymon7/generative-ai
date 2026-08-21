@@ -11,10 +11,10 @@ Real-world task planning with AI-powered features:
 - Human-in-the-loop approval and refinement
 """
 
-import asyncio
 import streamlit as st
 import json
-import os
+import sys
+from pathlib import Path
 from typing import Annotated, TypedDict, Literal, List, Dict, Any, Optional
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
@@ -27,11 +27,13 @@ from langgraph.checkpoint.memory import MemorySaver
 # LangChain imports
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.tools import tool
-from langchain_openai import ChatOpenAI
-from langchain_anthropic import ChatAnthropic
-from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_groq import ChatGroq
-from langchain_ollama import ChatOllama
+
+AGENTIC_AI_ROOT = Path(__file__).resolve().parents[2]
+if str(AGENTIC_AI_ROOT) not in sys.path:
+    sys.path.insert(0, str(AGENTIC_AI_ROOT))
+
+from agentic_shared.catalog import MODEL_OPTIONS, PROVIDER_OPTIONS
+from agentic_shared.langchain_factory import create_planning_llm as create_shared_planning_llm
 
 # Pydantic for structured outputs
 from pydantic import BaseModel, Field
@@ -784,39 +786,7 @@ def progress_tracker(completed_tasks: str, all_tasks: str) -> str:
 # Task Planning Functions
 def create_planning_llm(provider: str, model: str, **kwargs):
     """Create LLM instance for task planning with configurable parameters"""
-    temperature = kwargs.get('temperature', 0.3)
-
-    if provider == "Ollama":
-        return ChatOllama(
-            model=model,
-            temperature=temperature,
-            base_url=kwargs.get('base_url', "http://localhost:11434"),
-            timeout=kwargs.get('timeout', 120)
-        )
-    elif provider == "Gemini":
-        return ChatGoogleGenerativeAI(
-            model=model,
-            api_key=os.getenv("GEMINI_API_KEY"),
-            temperature=temperature
-        )
-    elif provider == "Groq":
-        return ChatGroq(
-            model=model,
-            api_key=os.getenv("GROQ_API_KEY"),
-            temperature=temperature
-        )
-    elif provider == "Anthropic":
-        return ChatAnthropic(
-            model=model,
-            api_key=os.getenv("ANTHROPIC_API_KEY"),
-            temperature=temperature
-        )
-    elif provider == "OpenAI":
-        return ChatOpenAI(
-            model=model,
-            api_key=os.getenv("OPENAI_API_KEY"),
-            temperature=temperature
-        )
+    return create_shared_planning_llm(provider, model, **kwargs)
 
 def project_analysis_node(state: TaskPlanningState, llm) -> TaskPlanningState:
     """Analyze project goal using AI and intelligent analysis tools"""
@@ -1068,22 +1038,11 @@ def render_task_planning_interface():
         # LLM Selection
         llm_provider = st.selectbox(
             "LLM Provider",
-            ["Gemini", "Ollama", "Groq","Anthropic", "OpenAI"],
+            PROVIDER_OPTIONS,
             key='planning_llm_provider'
         )
 
-        model_options = {
-            # Ollama: Free Open Models, runs on your local system (no API key required)
-            "Ollama": ["llama3.2:1b", "llama3.2:3b", "llama3.1:8b", "gemma2:2b", "gemma2:9b", "qwen2.5:1.5b", "qwen2.5:3b", "qwen2.5:7b", "codestral:22b", "deepseek-coder:1.3b"],
-            # Gemini: Google's Gemini models (requires API key)
-            "Gemini": ["gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-2.0-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"],
-            # Groq: Open Models (requires API key)
-            "Groq": ["llama-3.1-8b-instant", "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "openai/gpt-oss-120b"],
-            # Anthropic: Claude AI models, good at reasoning & Coding (requires API key)
-            "Anthropic": ["claude-sonnet-4-20250514", "claude-opus-4-1-20250805", "claude-opus-4-20250514", "claude-3-7-sonnet-latest", "claude-3-5-haiku-latest"],
-            # OpenAI: ChatGPT and GPT models, good at reasoning(requires API key)
-            "OpenAI": ["gpt-4.1", "gpt-4.1-mini", "gpt-4.1-nano", "gpt-4o", "gpt-5", "gpt-5-mini", "gpt-5-nano"]
-        }
+        model_options = MODEL_OPTIONS
 
         model = st.selectbox(
             "Model",

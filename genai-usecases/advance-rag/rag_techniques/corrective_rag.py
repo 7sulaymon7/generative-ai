@@ -1,61 +1,36 @@
 import streamlit as st
-from langchain_google_genai import ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings
 from langchain_community.vectorstores import Chroma
-from langchain.text_splitter import RecursiveCharacterTextSplitter
 from langchain.prompts import ChatPromptTemplate
-from langchain_community.document_loaders import PyPDFLoader
-import tempfile
-import os
-import nest_asyncio
+import sys
+from pathlib import Path
 
-# Apply the patch to allow nested event loops
-nest_asyncio.apply()
+RAG_TECHNIQUES_DIR = Path(__file__).resolve().parent
+if str(RAG_TECHNIQUES_DIR) not in sys.path:
+    sys.path.insert(0, str(RAG_TECHNIQUES_DIR))
 
-# Environment Variables
-from dotenv import load_dotenv
+from shared_utils import (
+    bootstrap_google_api,
+    chunk_overlap_slider,
+    chunk_size_slider,
+    create_gemini_embeddings,
+    create_gemini_llm,
+    load_and_chunk_pdfs,
+    model_selectbox,
+    temperature_slider,
+)
 
-load_dotenv()
-
-# Ensure the GOOGLE_API_KEY is set in the environment
-api_key = os.getenv("GOOGLE_API_KEY")
-if not api_key:
-    raise ValueError("GOOGLE_API_KEY environment variable is not set. Please set it at .env file before running the app.")
-os.environ["GOOGLE_API_KEY"] = api_key
+api_key = bootstrap_google_api()
 
 class CorrectiveRAG:
     def __init__(self, model_name, temperature, chunk_size, chunk_overlap):
         # Using Gemini models
-        self.llm = ChatGoogleGenerativeAI(model=model_name, temperature=temperature)
-        
-        self.embeddings = GoogleGenerativeAIEmbeddings(
-            model="models/gemini-embedding-001",
-            google_api_key=api_key
-        )
+        self.llm = create_gemini_llm(model_name, temperature)
+        self.embeddings = create_gemini_embeddings(api_key)
         self.chunk_size = chunk_size
         self.chunk_overlap = chunk_overlap  
         
     def load_pdfs(self, pdf_files):
-        all_docs = []
-        for pdf_file in pdf_files:
-            # Save uploaded file temporarily
-            with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp_file:
-                tmp_file.write(pdf_file.read())
-                tmp_file_path = tmp_file.name
-            
-            # Load PDF
-            loader = PyPDFLoader(tmp_file_path)
-            docs = loader.load()
-            all_docs.extend([doc.page_content for doc in docs])
-            
-            # Clean up temp file
-            os.unlink(tmp_file_path)
-        
-        # Create vector store
-        text_splitter = RecursiveCharacterTextSplitter(
-            chunk_size=self.chunk_size, 
-            chunk_overlap=self.chunk_overlap
-        )
-        texts = text_splitter.create_documents(all_docs)
+        texts = load_and_chunk_pdfs(pdf_files, self.chunk_size, self.chunk_overlap)
         
         self.vectorstore = Chroma.from_documents(texts, self.embeddings)
 
@@ -130,16 +105,11 @@ with st.sidebar:
     st.header("⚙️ Configuration")
 
     # Model Selection
-    model_name = st.selectbox("Model Name", [
-        "gemini-2.5-pro", 
-        "gemini-2.5-flash", 
-        "gemini-2.0-pro"
-    ])
+    model_name = model_selectbox()
     st.markdown("Free-tier API Key : https://aistudio.google.com/apikey")
     
     # Temperature Configuration
-    temperature = st.slider(
-        "Temperature",
+    temperature = temperature_slider(
         min_value=0.0,
         max_value=1.0,
         value=0.7,
@@ -148,16 +118,14 @@ with st.sidebar:
     
     st.markdown("---")
     st.subheader("📝 Chunking Settings")
-    chunk_size = st.slider(
-        "Chunk Size",
+    chunk_size = chunk_size_slider(
         min_value=500,
         max_value=4000,
         value=2000,
         step=100
     )
 
-    chunk_overlap = st.slider(
-        "Chunk Overlap",
+    chunk_overlap = chunk_overlap_slider(
         min_value=0,
         max_value=500,
         value=100,
@@ -198,5 +166,3 @@ if st.button("Ask"):
             st.error(f"Error: {str(e)}")
     else:
         st.error("Please upload PDFs and enter a question")
-
-

@@ -12,7 +12,7 @@ Features:
 import streamlit as st
 import yaml
 import json
-import os
+import sys
 import re
 from typing import Dict, List, Optional, Any
 from datetime import datetime
@@ -23,6 +23,13 @@ from dotenv import load_dotenv
 from crewai import Agent, Task, Crew, LLM, Process
 from crewai.tools import BaseTool
 from pydantic import BaseModel, Field
+
+AGENTIC_AI_ROOT = Path(__file__).resolve().parents[3]
+if str(AGENTIC_AI_ROOT) not in sys.path:
+    sys.path.insert(0, str(AGENTIC_AI_ROOT))
+
+from agentic_shared.catalog import MODEL_OPTIONS, PROVIDER_OPTIONS
+from agentic_shared.crewai_factory import create_crewai_llm
 
 
 load_dotenv()
@@ -333,75 +340,21 @@ class CodeReviewCrew:
         Think of this like choosing which AI assistant to use and setting it up.
         """
 
-        # Step 1: Set up API keys for different AI providers
-        # Each AI company requires a different API key to access their models
-        provider_api_keys = {
-            "Gemini": "GEMINI_API_KEY",      # Google's Gemini models
-            "Groq": "GROQ_API_KEY",          # Groq's fast AI models
-            "OpenAI": "OPENAI_API_KEY",      # ChatGPT and GPT models
-            "Anthropic": "ANTHROPIC_API_KEY" # Claude AI models
-        }
-
-        # Get the correct API key name for this provider
-        api_key_name = provider_api_keys.get(provider)
-        if api_key_name:
-            # Check if the API key exists in environment variables
-            api_key_value = os.getenv(api_key_name)
-            if api_key_value:
-                # Set the API key in environment variables so the AI can connect
-                os.environ[api_key_name] = api_key_value
-            else:
-                # If using a provider that needs an API key but it's not set, show a helpful error
-                if provider.lower() != 'ollama':  # Ollama doesn't need API keys
-                    raise ValueError(f"Missing API key: {api_key_name} is not set in environment variables. Please set it to use {provider} models.")
-
-        # Step 2: Format the model name correctly for each provider
-        # Each AI provider expects their model names in a specific format
-        # Example: "gpt-4" becomes "openai/gpt-4" for proper routing
-
-        if provider.lower() == 'ollama':
-            # Ollama runs locally on your computer
-            formatted_model = f"ollama/{model}"
-        elif provider.lower() == 'gemini':
-            # Google's Gemini models
-            formatted_model = f"gemini/{model}"
-        elif provider.lower() == 'groq':
-            # Groq's API based Open Models
-            formatted_model = f"groq/{model}"
-        elif provider.lower() == 'anthropic':
-            # Anthropic's Claude models
-            formatted_model = f"anthropic/{model}"
-        elif provider.lower() == 'openai':
-            # OpenAI's GPT models
-            formatted_model = f"openai/{model}"
-        else:
-            # If provider is unknown, use model name as-is
-            formatted_model = model
-
-        # Step 3: Set up the AI model with configuration parameters
-        # These settings control how the AI behaves during code review
-        ai_model_settings = {
-            'model': formatted_model,                           # Which AI model to use
-            'temperature': kwargs.get('temperature', 0.7),     # Creativity level (0.0 = very focused, 1.0 = more creative)
-            'timeout': kwargs.get('timeout', 120),             # How long to wait for AI response (seconds)
-            'max_tokens': kwargs.get('max_tokens', 4000)       # Maximum length of AI response
-        }
-
-        # Step 4: Add special settings for Ollama (local AI models)
-        # Ollama runs on your computer, so we need to tell it where to connect
-        if provider.lower() == 'ollama' and 'base_url' in kwargs:
-            ai_model_settings['base_url'] = kwargs['base_url']  # Usually http://localhost:11434
-
-        # Step 5: Add any extra settings that were provided
-        # This allows for custom configurations without breaking existing settings
-        for setting_name, setting_value in kwargs.items():
-            # Only add settings that don't conflict with our main settings
-            if setting_name not in ['temperature', 'timeout', 'max_tokens', 'model', 'base_url']:
-                ai_model_settings[setting_name] = setting_value
-
-        # Step 6: Create and return the final AI model
-        # The ** means "unpack all the settings" - it's like passing each setting individually
-        return LLM(**ai_model_settings)
+        llm_kwargs = dict(kwargs)
+        temperature = llm_kwargs.pop('temperature', 0.7)
+        timeout = llm_kwargs.pop('timeout', 120)
+        max_tokens = llm_kwargs.pop('max_tokens', 4000)
+        return create_crewai_llm(
+            provider,
+            model,
+            temperature=temperature,
+            timeout=timeout,
+            max_tokens=max_tokens,
+            case_insensitive=True,
+            api_key_mode="strict",
+            extra_excluded=['temperature', 'timeout', 'max_tokens', 'model', 'base_url'],
+            **llm_kwargs
+        )
 
     def _create_agents(self, llm_provider: str, model_name: str, **llm_kwargs) -> tuple[List[Agent], dict]:
         """
@@ -745,25 +698,14 @@ def render_code_review_interface():
         # Different companies offer different AI models with different strengths
         llm_provider = st.selectbox(
             "LLM Provider",                                    # Label shown to user
-            ["Gemini", "Ollama", "Groq", "Anthropic", "OpenAI"], # Available options
+            PROVIDER_OPTIONS, # Available options
             key='code_llm_provider',                           # Unique identifier for this setting
             help="Choose your preferred AI model provider"     # Tooltip help text
         )
 
         # Step 2: Create a list of available models for each AI provider
         # Each company has different models with different capabilities and speeds
-        available_models = {
-            # Ollama: Free Open Models, runs on your local system (no API key required)
-            "Ollama": ["llama3.2:1b", "llama3.2:3b", "llama3.1:8b", "gemma2:2b", "gemma2:9b", "qwen2.5:1.5b", "qwen2.5:3b", "qwen2.5:7b", "codestral:22b", "deepseek-coder:1.3b"],
-            # Gemini: Google's Gemini models (requires API key)
-            "Gemini": ["gemini-2.0-flash", "gemini-2.0-flash-lite", "gemini-2.0-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"],
-            # Groq: Open Models (requires API key)
-            "Groq": ["llama-3.1-8b-instant", "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "openai/gpt-oss-120b"],
-            # Anthropic: Claude AI models, good at reasoning & Coding (requires API key)
-            "Anthropic": ["claude-sonnet-4-20250514", "claude-opus-4-1-20250805", "claude-opus-4-20250514", "claude-3-7-sonnet-latest", "claude-3-5-haiku-latest"],
-            # OpenAI: ChatGPT and GPT models, good at reasoning(requires API key)
-            "OpenAI": ["gpt-4.1", "gpt-4.1-mini", "gpt-4.1-nano", "gpt-4o", "gpt-5", "gpt-5-mini", "gpt-5-nano"]
-        }
+        available_models = MODEL_OPTIONS
 
         # Step 3: Let users choose which specific model to use
         # Show only the models available for their chosen provider
